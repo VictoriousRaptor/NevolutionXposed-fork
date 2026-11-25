@@ -54,9 +54,8 @@ public final class WeChatReplyProfile {
 	private static final WeChatReplyProfile RELEASE_8_0_79_3182 = new WeChatReplyProfile(
 			"wechat-8.0.79/3182", new String[] { RECEIVER_CLASS }, new String[] { "z2.s1" },
 			new String[] { "lt1.a" }, new String[] { "c", "d", "b" });
-	private static final WeChatReplyProfile RELEASE_8_0_79_3183 = new WeChatReplyProfile(
-			"wechat-8.0.79/3183", new String[] { RECEIVER_CLASS }, new String[] { "z2.s1" },
-			new String[] { "lt1.a" }, new String[] { "c", "d", "b" });
+	private static final WeChatReplyProfile RELEASE_8_0_79_3183 =
+			RELEASE_8_0_79_3182.withLabel("wechat-8.0.79/3183");
 	private static final WeChatReplyProfile RELEASE_8_0_80_3200 = new WeChatReplyProfile(
 			"wechat-8.0.80/3200", new String[] { RECEIVER_CLASS }, new String[] { "a3.s1" },
 			new String[] { "bu1.a" }, new String[] { "c", "d", "b" });
@@ -130,6 +129,10 @@ public final class WeChatReplyProfile {
 		this.helperCandidates = helperCandidates;
 		this.gateCandidates = gateCandidates;
 		this.gateMethods = gateMethods;
+	}
+
+	private WeChatReplyProfile withLabel(String newLabel) {
+		return new WeChatReplyProfile(newLabel, receiverCandidates, helperCandidates, gateCandidates, gateMethods);
 	}
 
 	public static WeChatReplyProfile forPackage(String versionName, long versionCode) {
@@ -229,12 +232,7 @@ public final class WeChatReplyProfile {
 		final Class<?> receiver = findReceiver(classes);
 		final Class<?> helper = findHelper(classes);
 		final Class<?> gate = findGateClass(classes);
-		final List<String> methods = new ArrayList<>();
-		if (gate != null) {
-			for (String name : gateMethods) {
-				if (hasStaticBooleanNoArg(gate, name)) methods.add(name);
-			}
-		}
+		final List<String> methods = gate == null ? Collections.emptyList() : Arrays.asList(gateMethods);
 		return new Resolved(this, versionName, versionCode, receiver, helper, gate, methods);
 	}
 

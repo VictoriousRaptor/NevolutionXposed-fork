@@ -35,8 +35,8 @@ android {
 	defaultConfig {
 		minSdk 26
 		targetSdk 34
-		versionCode 20
-		versionName "3.5.2"
+		versionCode 21
+		versionName "3.6.0"
 		buildConfigField 'boolean', 'IMAGE_DIAGNOSTICS', 'false'
 		testInstrumentationRunner "com.oasisfeng.nevo.decorators.wechat.MessageIdentityInstrumentation"
 	}

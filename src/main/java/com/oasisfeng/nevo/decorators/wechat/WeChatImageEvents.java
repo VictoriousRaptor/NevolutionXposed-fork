@@ -1,7 +1,6 @@
 package com.oasisfeng.nevo.decorators.wechat;
 
 import android.content.Context;
-import android.content.pm.PackageInfo;
 import android.os.SystemClock;
 import android.util.Log;
 import com.oasisfeng.nevo.xposed.BuildConfig;
@@ -13,7 +12,10 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Version-checked adapters for WeChat's thumbnail pipeline; never invokes a download. */
 final class WeChatImageEvents {
@@ -36,9 +38,9 @@ final class WeChatImageEvents {
 		Class<?> descriptor = Class.forName(resourcePackage + ".x", false, loader);
 		Class<?> kind = Class.forName(resourcePackage + ".e0", false, loader);
 		if (!kind.isEnum()) throw new IllegalStateException("Invalid image kind");
-		Object mid = staticMethod(kind, "valueOf", kind, String.class).invoke(null, "MID_IMAGE");
-		Method create = staticMethod(descriptor, "a", descriptor, resolved.pathMethod.getParameterTypes()[0], kind);
-		Method path = staticMethod(Class.forName(resourcePackage + ".y", false, loader), "g", String.class,
+		Object mid = WeChatReflect.staticMethod(kind, "valueOf", kind, String.class).invoke(null, "MID_IMAGE");
+		Method create = WeChatReflect.staticMethod(descriptor, "a", descriptor, resolved.pathMethod.getParameterTypes()[0], kind);
+		Method path = WeChatReflect.staticMethod(Class.forName(resourcePackage + ".y", false, loader), "g", String.class,
 				descriptor, Boolean.class, boolean.class, int.class, Object.class);
 		return event -> {
 			Object message = event.message.get();
@@ -59,19 +61,25 @@ final class WeChatImageEvents {
 		if (available) return;
 		String stage = "version";
 		try {
-			PackageInfo info = context.getPackageManager().getPackageInfo("com.tencent.mm", 0);
+			WeChatProfileSelector.BuildId build = WeChatProfileSelector.BuildId.ofWeChat(context);
+			NameResolver resolver = name -> Class.forName(name, false, loader);
+			Map<String, Resolved> resolvedByLabel = new HashMap<>();
 			WeChatProfileSelector.Selection<WeChatImageProfile> choice = selector.select("image_events",
-					WeChatProfileSelector.BuildId.fromPackageInfo(info), WeChatImageProfile.CANDIDATES,
-					p -> resolve(p, name -> Class.forName(name, false, loader)) != null, cache);
+					build, WeChatImageProfile.CANDIDATES, p -> {
+						Resolved resolved = resolve(p, resolver);
+						resolvedByLabel.put(p.label, resolved);
+						return resolved != null;
+					}, cache);
 			WeChatImageProfile profile = choice.profile;
 			if (profile == null) {
 				log("events_unavailable", "reason=" + choice.kind.name().toLowerCase()); return;
 			}
 			stage = "signature";
-			Resolved resolved = resolve(profile, name -> Class.forName(name, false, loader));
+			Resolved resolved = resolvedByLabel.get(profile.label);
+			if (resolved == null) resolved = resolve(profile, resolver);
 			String resourcePackage = null;
-			if ("8.0.79".equals(info.versionName) && info.versionCode == 3183) resourcePackage = "nw5";
-			if ("8.0.80".equals(info.versionName) && info.versionCode == 3200) resourcePackage = "pw5";
+			if ("8.0.79".equals(build.versionName) && build.versionCode == 3183) resourcePackage = "nw5";
+			if ("8.0.80".equals(build.versionName) && build.versionCode == 3200) resourcePackage = "pw5";
 			if (resourcePackage != null) {
 				try { midImagePath = resolveMidImage(loader, resolved, resourcePackage); }
 				catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
@@ -92,11 +100,10 @@ final class WeChatImageEvents {
 		}
 	}
 
-    private static final class HookState { volatile boolean ready; }
     private String lastHookFailureType;
     boolean installResolved(Resolved resolved, Hooker hooker) {
         if (available) return true;
-        HookState state = new HookState();
+        AtomicBoolean active = new AtomicBoolean();
         try {
 			Class<?> simple = resolved.simple;
 			Field base = resolved.base;
@@ -120,7 +127,7 @@ final class WeChatImageEvents {
 
 			XC_MethodHook pipeline = new XC_MethodHook() {
 				@Override protected void afterHookedMethod(MethodHookParam param) {
-					if (!state.ready || param.hasThrowable()) return;
+					if (!active.get() || param.hasThrowable()) return;
 					try {
 						Object data = stateGet.invoke(param.args[0], "key_msg_info");
 						if (!simple.isInstance(data)) return;
@@ -148,7 +155,7 @@ final class WeChatImageEvents {
 			hooker.hook(local, pipeline);
 			hooker.hook(serverId, new XC_MethodHook() {
 				@Override protected void afterHookedMethod(MethodHookParam param) {
-					if (!state.ready || param.hasThrowable() || !(param.getResult() instanceof Number)) return;
+					if (!active.get() || param.hasThrowable() || !(param.getResult() instanceof Number)) return;
 					try {
 						Object data = param.thisObject;
 						long value = ((Number) param.getResult()).longValue();
@@ -162,23 +169,24 @@ final class WeChatImageEvents {
 			});
 			hooker.hook(pathMethod, new XC_MethodHook() {
 				@Override protected void afterHookedMethod(MethodHookParam param) {
-					if (!state.ready || param.hasThrowable() || param.args[0] == null || !(param.getResult() instanceof String)) return;
+					if (!active.get() || param.hasThrowable() || param.args[0] == null || !(param.getResult() instanceof String)) return;
 					try {
 						Object data = param.args[0];
 						if (((Number) type.invoke(data)).intValue() != 3 || ((Number) sender.invoke(data)).intValue() != 0) return;
-						index.put((String) talker.invoke(data), ((Number) id.invoke(data)).longValue(),
-								((Number) id.invoke(data)).longValue() > 0 ? msgSvrId.getLong(data) : 0,
+						long localId = ((Number) id.invoke(data)).longValue();
+						long svrId = msgSvrId.getLong(data);
+						index.put((String) talker.invoke(data), localId, localId > 0 ? svrId : 0,
 								((Number) created.invoke(data)).longValue(), Arrays.asList((String) param.getResult()), SystemClock.elapsedRealtime());
-						log("event", "source=message_path serverId=" + (msgSvrId.getLong(data) > 0));
+						log("event", "source=message_path serverId=" + (svrId > 0));
 					} catch (Exception failure) { log("event_error", "type=" + failure.getClass().getSimpleName()); }
 				}
 			});
-			state.ready = true;
+			active.set(true);
 			available = true;
 			return true;
 
         } catch (Throwable failure) {
-            state.ready = false;
+            active.set(false);
             available = false;
             XposedBridge.rethrowFrameworkError(failure);
             lastHookFailureType = failure.getClass().getSimpleName();
@@ -217,60 +225,32 @@ final class WeChatImageEvents {
 		}
 	}
 	static Resolved resolve(WeChatImageProfile profile, NameResolver resolver) throws ReflectiveOperationException {
-
-			Class<?> state = resolver.find(profile.state);
-			Class<?> simple = resolver.find(profile.simple);
-			Class<?> msg = resolver.find(profile.message);
-			Class<?> flow = resolver.find(profile.flow);
-			Method stateGet = method(state, profile.stateGet, Object.class, String.class);
-			// Decompiled aliases such as f473340d exist only in JADX output; resolve the real obfuscated field.
-			Field resolved = null;
-			for (Class<?> current = simple; current != null && resolved == null; current = current.getSuperclass()) {
-				try { resolved = current.getDeclaredField("d"); } catch (NoSuchFieldException ignored) {}
-			}
-			if (resolved == null || (resolved.getType() != int.class || Modifier.isStatic(resolved.getModifiers()))) throw new IllegalStateException("Invalid simple-message base");
-			resolved.setAccessible(true);
-			final Field base = resolved;
-			Field resolvedMsgSvrId = null;
-			for (Class<?> current = msg; current != null && resolvedMsgSvrId == null; current = current.getSuperclass()) {
-				try { resolvedMsgSvrId = current.getDeclaredField("field_msgSvrId"); }
-				catch (NoSuchFieldException ignored) {}
-			}
-			if (resolvedMsgSvrId == null || (resolvedMsgSvrId.getType() != long.class || Modifier.isStatic(resolvedMsgSvrId.getModifiers())))
-				throw new IllegalStateException("Invalid msgSvrId field");
-			resolvedMsgSvrId.setAccessible(true);
-			final Field msgSvrId = resolvedMsgSvrId;
-			Method stringAt = method(simple, "getString", String.class, int.class);
-			Method longAt = method(simple, "getLong", long.class, int.class);
-			Method intAt = method(simple, "getInteger", int.class, int.class);
-			Method talker = method(msg, profile.talker, String.class);
-			Method id = method(msg, "getMsgId", long.class);
-			Method created = method(msg, "getCreateTime", long.class);
-			Method type = method(msg, "getType", int.class);
-			Method sender = method(msg, profile.sender, int.class);
-			Method serverId = method(msg, profile.serverId, long.class);
-			Method pathMethod = XposedHelpers.findMethodExact(resolver.find(profile.pathOwner), profile.pathMethod, msg, String.class, boolean.class);
-            if (pathMethod.getReturnType() != String.class || Modifier.isAbstract(pathMethod.getModifiers())
-                    || (!profile.label.startsWith("8.0.77/") && Modifier.isStatic(pathMethod.getModifiers())))
-                throw new IllegalStateException("Invalid message path signature");
-			Method realPath = staticMethod(resolver.find(profile.vfs), "i", String.class, String.class, boolean.class);
-			Class<?> action = resolver.find(profile.result);
-			Method initial = method(flow, "l", action, state);
-			Method remote = method(flow, "handleDataFromRemote", action, state, resolver.find(profile.remote));
-			Method local = method(flow, "handleDataFromFile", action, state, resolver.find(profile.local));
-
-		return new Resolved(simple,base,msgSvrId,stateGet,stringAt,longAt,intAt,talker,id,created,type,sender,serverId,pathMethod,realPath,initial,remote,local);
-	}
-
-    private static Method staticMethod(Class<?> owner, String name, Class<?> returns, Class<?>... arguments) {
-        Method result = XposedHelpers.findMethodExact(owner, name, arguments);
-        if (!Modifier.isStatic(result.getModifiers()) || result.getReturnType() != returns)
-            throw new IllegalStateException("Invalid static method: " + name);
-        return result;
-    }
-	private static Method method(Class<?> owner, String name, Class<?> returns, Class<?>... arguments) {
-		Method method = XposedHelpers.findMethodExact(owner, name, arguments);
-		if (Modifier.isStatic(method.getModifiers()) || Modifier.isAbstract(method.getModifiers()) || method.getReturnType() != returns) throw new IllegalStateException("Unexpected return type: " + name);
-		return method;
+		Class<?> state = resolver.find(profile.state);
+		Class<?> simple = resolver.find(profile.simple);
+		Class<?> msg = resolver.find(profile.message);
+		Class<?> flow = resolver.find(profile.flow);
+		Method stateGet = WeChatReflect.concreteMethod(state, profile.stateGet, Object.class, String.class);
+		// Decompiled aliases such as f473340d exist only in JADX output; resolve the real obfuscated field.
+		Field base = WeChatReflect.instanceField(simple, "d", int.class);
+		Field msgSvrId = WeChatReflect.instanceField(msg, "field_msgSvrId", long.class);
+		Method stringAt = WeChatReflect.concreteMethod(simple, "getString", String.class, int.class);
+		Method longAt = WeChatReflect.concreteMethod(simple, "getLong", long.class, int.class);
+		Method intAt = WeChatReflect.concreteMethod(simple, "getInteger", int.class, int.class);
+		Method talker = WeChatReflect.concreteMethod(msg, profile.talker, String.class);
+		Method id = WeChatReflect.concreteMethod(msg, "getMsgId", long.class);
+		Method created = WeChatReflect.concreteMethod(msg, "getCreateTime", long.class);
+		Method type = WeChatReflect.concreteMethod(msg, "getType", int.class);
+		Method sender = WeChatReflect.concreteMethod(msg, profile.sender, int.class);
+		Method serverId = WeChatReflect.concreteMethod(msg, profile.serverId, long.class);
+		Method pathMethod = XposedHelpers.findMethodExact(resolver.find(profile.pathOwner), profile.pathMethod, msg, String.class, boolean.class);
+		if (pathMethod.getReturnType() != String.class || Modifier.isAbstract(pathMethod.getModifiers())
+				|| (!profile.label.startsWith("8.0.77/") && Modifier.isStatic(pathMethod.getModifiers())))
+			throw new IllegalStateException("Invalid message path signature");
+		Method realPath = WeChatReflect.staticMethod(resolver.find(profile.vfs), "i", String.class, String.class, boolean.class);
+		Class<?> action = resolver.find(profile.result);
+		Method initial = WeChatReflect.concreteMethod(flow, "l", action, state);
+		Method remote = WeChatReflect.concreteMethod(flow, "handleDataFromRemote", action, state, resolver.find(profile.remote));
+		Method local = WeChatReflect.concreteMethod(flow, "handleDataFromFile", action, state, resolver.find(profile.local));
+		return new Resolved(simple, base, msgSvrId, stateGet, stringAt, longAt, intAt, talker, id, created, type, sender, serverId, pathMethod, realPath, initial, remote, local);
 	}
 }

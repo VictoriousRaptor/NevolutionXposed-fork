@@ -1,6 +1,8 @@
 package com.oasisfeng.nevo.decorators.wechat;
 
+import android.content.Context;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -18,9 +20,17 @@ public final class WeChatProfileSelector {
         public BuildId(String versionName, long versionCode, long lastUpdateTime) {
             this.versionName = versionName; this.versionCode = versionCode; this.lastUpdateTime = lastUpdateTime;
         }
+        private static volatile BuildId sHostWeChatBuild;
         public static BuildId fromPackageInfo(PackageInfo info) {
             return new BuildId(info.versionName, Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode,
                     info.lastUpdateTime);
+        }
+        public static BuildId ofWeChat(Context context) throws PackageManager.NameNotFoundException {
+            boolean hostWeChat = WeChatDecorator.WECHAT_PACKAGE.equals(context.getPackageName());
+            if (hostWeChat && sHostWeChatBuild != null) return sHostWeChatBuild;
+            BuildId build = fromPackageInfo(context.getPackageManager().getPackageInfo(WeChatDecorator.WECHAT_PACKAGE, 0));
+            if (hostWeChat) sHostWeChatBuild = build;
+            return build;
         }
     }
     public static final class Candidate<P> {
@@ -73,16 +83,18 @@ public final class WeChatProfileSelector {
                 boolean accepted = valid(probe, candidate);
                 return new Selection<>(accepted ? candidate : null, accepted ? MatchKind.EXACT : MatchKind.NO_MATCH);
             }
-        String cached = null;
-        try { cached = cache.read(feature, build, revision); } catch (RuntimeException ignored) { }
-        if (cached != null) {
-            for (Candidate<P> candidate : candidates)
-                if (candidate.id.equals(cached) && candidate.versionName.equals(build.versionName)
-                        && valid(probe, candidate)) {
-                    diagnostic("cache_revalidated", feature);
-                    return new Selection<>(candidate, MatchKind.EXPERIMENTAL);
-                }
-            try { cache.remove(feature, build, revision); } catch (RuntimeException ignored) { }
+        if (cache != null) {
+            String cached = null;
+            try { cached = cache.read(feature, build, revision); } catch (RuntimeException ignored) { }
+            if (cached != null) {
+                for (Candidate<P> candidate : candidates)
+                    if (candidate.id.equals(cached) && candidate.versionName.equals(build.versionName)
+                            && valid(probe, candidate)) {
+                        diagnostic("cache_revalidated", feature);
+                        return new Selection<>(candidate, MatchKind.EXPERIMENTAL);
+                    }
+                try { cache.remove(feature, build, revision); } catch (RuntimeException ignored) { }
+            }
         }
         Candidate<P> matched = null;
         Set<String> probed = new HashSet<>();
@@ -93,7 +105,7 @@ public final class WeChatProfileSelector {
             matched = candidate;
         }
         if (matched == null) return new Selection<>(null, MatchKind.NO_MATCH);
-        try {
+        if (cache != null) try {
             cache.write(feature, build, revision, matched.id);
             diagnostic("candidate_persisted", feature);
         } catch (RuntimeException ignored) { }

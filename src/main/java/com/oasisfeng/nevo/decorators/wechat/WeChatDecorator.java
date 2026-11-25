@@ -24,27 +24,21 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
-import android.net.Uri;
 import android.os.Bundle;
-import android.os.Process;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 
-import java.io.File;
 import java.util.List;
 
 import androidx.annotation.ColorInt;
-import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat.MessagingStyle;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.drawable.IconCompat;
 
 import static android.os.Build.VERSION.SDK_INT;
-import static android.os.Build.VERSION_CODES.O;
 
 import com.oasisfeng.nevo.xposed.compat.PackageHookContext;
 
@@ -69,17 +63,14 @@ public class WeChatDecorator extends NevoDecoratorService {
 	private static final String CHANNEL_MESSAGE = "message_channel_new_id";				// Channel ID used by WeChat for all message notifications
 	private static final String OLD_CHANNEL_MESSAGE = "message";						//   old name for migration
 	private static final String CHANNEL_MISC = "reminder_channel_id";					// Channel ID used by WeChat for misc. notifications
-	private static final String OLD_CHANNEL_MISC = "misc";								//   old name for migration
 	private static final String CHANNEL_DND = "message_dnd_mode_channel_id";			// Channel ID used by WeChat for its own DND mode
 	private static final String CHANNEL_GROUP_CONVERSATION = "group";					// WeChat has no separate group for group conversation
 
 	private static final @ColorInt int PRIMARY_COLOR = 0xFF33B332;
 	private static final @ColorInt int LIGHT_COLOR = 0xFF00FF00;
 
-	// 记录最近一次通话类型（从 id=41 通知获取）
-	private static volatile String sLastCallType = null;  // "语音通话" 或 "视频通话"
-	private static volatile long sLastCallTime = 0;
-	private static final String KEY_SILENT_REVIVAL = "nevo.wechat.revival";
+	// 记录最近一次视频通话邀请时间（从 id=41 通知获取，用于修正 CarExtender 固定发送的 [语音通话]）
+	private static volatile long sLastVideoCallInviteAt = 0;
 	public static final String EXTRA_SUPPRESSED_RECALL = "nevo.wechat.suppressedRecall";
 
 	static final String TAG = "WeChatDecorator";
@@ -93,7 +84,6 @@ public class WeChatDecorator extends NevoDecoratorService {
 		public static WeChatProfileSelector profileSelector() { return PROFILE_SELECTOR; }
 		private WeChatProfileSelector.Cache mProfileCache;
 		public void configureProfileCache(WeChatProfileSelector.Cache cache) { mProfileCache = cache; }
-		WeChatProfileSelector.Cache profileCache() { return mProfileCache; }
 		public Local(String prefKey) {
 			super(prefKey);
 		}
@@ -157,8 +147,6 @@ public class WeChatDecorator extends NevoDecoratorService {
 		private ReplyTarget postingReplyCompletion;
 		private boolean cancelAllObserved;
 		private boolean mRoundResetReceiverRegistered;
-		/** Resolved once per process; the installed WeChat build never changes while it runs. */
-		private Boolean mWeChatTargetingO;
 		private final ConversationManager mConversationManager = new ConversationManager(LocalDecorator::hasArchivedNotifications);
 		private final BroadcastReceiver mRoundResetReceiver = new BroadcastReceiver() {
 			@Override public void onReceive(final Context context, final Intent intent) {
@@ -186,7 +174,8 @@ public class WeChatDecorator extends NevoDecoratorService {
 			String imageWait = null;
 			try { imageWait = pref.getString(ImagePreviewPolicy.PREF_WAIT_MS, null); }
 			catch (ClassCastException invalidType) { /* Invalid stored values use the default timeout. */ }
-			imagePreviews.setWaitMillis(ImagePreviewPolicy.waitMillis(imageWait));
+			int waitMillis = ImagePreviewPolicy.waitMillis(imageWait);
+			imagePreviews.setWaitMillis(waitMillis);
 
 			mMessagingBuilder = new MessagingBuilder(getAppContext(), mReplyController);		// Must be called after loadPreferences().
 			if (!mRoundResetReceiverRegistered) {
@@ -195,7 +184,7 @@ public class WeChatDecorator extends NevoDecoratorService {
 				mRoundResetReceiverRegistered = true;
 			}
 			imageLog("decorator_ready", "disabled=" + isDisabled() + " image_preview=" + mImagePreviewEnabled
-					+ " image_large=" + mImagePreviewLargeEnabled + " image_wait_ms=" + ImagePreviewPolicy.waitMillis(imageWait));
+					+ " image_large=" + mImagePreviewLargeEnabled + " image_wait_ms=" + waitMillis);
 		}
 
 		/** Capture before WeChat changes unread state; the completion never looks up a newer target. */
@@ -232,11 +221,12 @@ public class WeChatDecorator extends NevoDecoratorService {
 			Notification previous = getArchivedNotification(id);
 			clearArchivedNotificationsThrough(id, n -> WeChatNotificationRemoval.tokenMatches(
 					n.extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN), token));
-			if (previous != null) imagePreviews.discardRead(id, previous, token);
+			imagePreviews.discardReadTasks(id, token);
+			if (previous != null) ImagePreviewLoader.clearReadPresentation(previous, token);
 			for (Notification notification : getArchivedNotifications(id)) {
 				Conversation view = mConversationManager.historySnapshot(expected, notification);
 				NotificationMessages.clearReadHistory(view, notification, token);
-				imagePreviews.discardRead(id, notification, token);
+				ImagePreviewLoader.clearReadPresentation(notification, token);
 			}
 			for (android.util.Pair<String, Integer> key : initialAvatars.keys()) {
 				Notification pending = initialAvatars.get(key);
@@ -419,9 +409,13 @@ public class WeChatDecorator extends NevoDecoratorService {
 			}
 		}
 
-		private void scheduleAvatar(Runnable task, long delay) {
+		private android.os.Handler mainHandler() {
 			if (avatarHandler == null) avatarHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-			avatarHandler.postDelayed(() -> {
+			return avatarHandler;
+		}
+
+		private void scheduleAvatar(Runnable task, long delay) {
+			mainHandler().postDelayed(() -> {
 				synchronized (Local.this) {
 					try { task.run(); }
 					catch (RuntimeException failure) {
@@ -452,43 +446,41 @@ public class WeChatDecorator extends NevoDecoratorService {
 				cancelInitialAvatar(key);
 				return false;
 			}
-			Conversation expected = mConversationManager.getConversation(id);
 			if (!replacing) for (android.service.notification.StatusBarNotification active : manager.getActiveNotifications()) {
 				if (active.getId() == id && java.util.Objects.equals(tag, active.getTag())) {
-					requestAvatar(manager, tag, id, n, expected);
+					requestAvatar(manager, tag, id, n, current);
 					return false;
 				}
 			}
 			if (!cancellationObserved) {
 				cancelInitialAvatar(key);
-				requestAvatar(manager, tag, id, n, expected);
+				requestAvatar(manager, tag, id, n, current);
 				return false;
 			}
 			long token = n.extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN);
 			boolean deferred = initialAvatars.offer(key, n.clone(), () -> {
 				Notification latest = getArchivedNotification(id);
-				return mActive && !isDisabled() && mConversationManager.getConversation(id) == expected
-						&& latest != null && expected.round.retains(token) && WeChatNotificationRemoval.tokenMatches(token,
+				return mActive && !isDisabled() && mConversationManager.getConversation(id) == current
+						&& latest != null && current.round.retains(token) && WeChatNotificationRemoval.tokenMatches(token,
 							latest.extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN))
 						&& !latest.extras.getBoolean(NotificationMessages.RECALL_PROMPT);
-			}, () -> avatars.load(expected.knownKey()), (pending, bitmap) -> {
+			}, () -> avatars.load(current.knownKey()), (pending, bitmap) -> {
 				// Recall/read metadata may have changed while waiting; use the validated current archive.
 				Notification outgoing = prepareInitialAvatar(getAppContext(), getArchivedNotification(id), bitmap);
 				postingInitialAvatar = true;
 				try { manager.notify(tag, id, outgoing); }
 				finally { postingInitialAvatar = false; }
-				if (outgoing.getLargeIcon() == null) requestAvatar(manager, tag, id, outgoing, expected);
+				if (outgoing.getLargeIcon() == null) requestAvatar(manager, tag, id, outgoing, current);
 				Log.i("WeChat.Avatar", "source=initial_dispatched avatar=" + (outgoing.getLargeIcon() != null));
 			});
-			if (!deferred) requestAvatar(manager, tag, id, n, expected);
+			if (!deferred) requestAvatar(manager, tag, id, n, current);
 			return deferred;
 		}
 
 		static Notification prepareInitialAvatar(Context context, Notification latest, android.graphics.Bitmap bitmap) {
 			Notification outgoing = latest.clone();
-			RecallHistory recalls = new RecallHistory();
-			recalls.addAll(outgoing.extras.getLongArray(NotificationMessages.RECALLED_IDS));
-			if (recalls.contains(outgoing.extras.getLong(NotificationMessages.SERVER_ID)))
+			if (RecallHistory.contains(outgoing.extras.getLongArray(NotificationMessages.RECALLED_IDS),
+					outgoing.extras.getLong(NotificationMessages.SERVER_ID)))
 				outgoing.extras.putBoolean(NotificationMessages.RECALL_PROMPT, true);
 			if (bitmap != null) try {
 				outgoing = Notification.Builder.recoverBuilder(context, outgoing).setLargeIcon(bitmap).build();
@@ -530,7 +522,7 @@ public class WeChatDecorator extends NevoDecoratorService {
 						|| !NotificationMessages.containsServerId(latest, serverId)) continue;
 				long token = latest.extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN);
 				// Recheck the live notification on the main thread; never revive a removed/replaced one.
-				new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+				mainHandler().post(() -> {
 					synchronized (Local.this) {
 						if (!mActive || isDisabled() || getArchivedNotification(id) != latest) return;
 						NotificationManager manager = getAppContext().getSystemService(NotificationManager.class);
@@ -568,7 +560,6 @@ public class WeChatDecorator extends NevoDecoratorService {
 			// Preserve the verified source key before conversation normalization can rewrite presentation extras.
 			final ImageNotificationIdentity imageIdentity = mImagePreviewEnabled ? ImagePreviewLoader.notificationIdentity(n) : null;
 			NotificationMarkdown.restoreText(n.extras);
-			if (mWeChatTargetingO == null) mWeChatTargetingO = isWeChatTargeting26OrAbove();
 			if (BuildConfig.DEBUG) Log.d(TAG, "apply tag " + tag + " id " + id);
 
 			// 排除通话通知（语音通话、视频通话）- 只排除通话状态通知，不排除普通消息
@@ -576,15 +567,12 @@ public class WeChatDecorator extends NevoDecoratorService {
 				final CharSequence textCheck = n.extras.getCharSequence(Notification.EXTRA_TEXT);
 				if (textCheck != null) {
 					final String textStr = textCheck.toString();
-					// 记录通话类型（从 id=41 的邀请通知获取）
 					if (id == 41 && textStr.contains("邀请你")) {
 						if (textStr.contains("视频通话")) {
-							sLastCallType = "视频通话";
-							sLastCallTime = System.currentTimeMillis();
+							sLastVideoCallInviteAt = SystemClock.elapsedRealtime();
 							if (BuildConfig.DEBUG) Log.d(TAG, "Detected video call invitation");
 						} else if (textStr.contains("语音通话")) {
-							sLastCallType = "语音通话";
-							sLastCallTime = System.currentTimeMillis();
+							sLastVideoCallInviteAt = 0;
 							if (BuildConfig.DEBUG) Log.d(TAG, "Detected voice call invitation");
 						}
 					}
@@ -609,26 +597,24 @@ public class WeChatDecorator extends NevoDecoratorService {
 				return Decorating.Unprocessed;
 			}
 			if (title != (title = EmojiTranslator.translate(title))) extras.putCharSequence(Notification.EXTRA_TITLE, title);
-			final Conversation previous = mConversationManager.getConversation(id);
-			if (extras.getBoolean(NotificationMessages.STORED) && !previous.round.retains(
-					extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN))) return Decorating.StopPost;
 			final String storedKey = extras.getBoolean(NotificationMessages.STORED)
 					|| extras.getBoolean(WeChatRecallEvents.VERIFIED_KEY) ? extras.getString(NotificationMessages.KEY) : null;
-			final boolean sameTalker = ConversationTypePolicy.sameKnownTalker(previous.knownKey(), storedKey);
+			final boolean sameTalker = ConversationTypePolicy.sameKnownTalker(current.knownKey(), storedKey);
 			final android.app.PendingIntent replyTarget = originalCar == null ? null : originalCar.getReplyPendingIntent();
 			// An unchanged native reply target whose talker was resolved is stronger than a refreshed click target.
-			final boolean sameResolvedReply = previous.knownKey() != null && previous.replyIntent != null
-					&& previous.replyIntent.equals(replyTarget);
-			final boolean replyTargetChanged = !extras.getBoolean(NotificationMessages.STORED) && previous.replyIntent != null
-					&& replyTarget != null && !previous.replyIntent.equals(replyTarget) && !sameTalker;
-			final boolean targetChanged = !extras.getBoolean(NotificationMessages.STORED) && previous.contentIntent != null
-					&& n.contentIntent != null && !previous.contentIntent.equals(n.contentIntent) && !sameTalker && !sameResolvedReply;
-			if (previous.title != null && (targetChanged || replyTargetChanged || !MessageIdentityPolicy.sameConversation(previous.title.toString(), previous.knownKey(),
+			final boolean sameResolvedReply = current.knownKey() != null && current.replyIntent != null
+					&& current.replyIntent.equals(replyTarget);
+			final boolean replyTargetChanged = !extras.getBoolean(NotificationMessages.STORED) && current.replyIntent != null
+					&& replyTarget != null && !current.replyIntent.equals(replyTarget) && !sameTalker;
+			final boolean targetChanged = !extras.getBoolean(NotificationMessages.STORED) && current.contentIntent != null
+					&& n.contentIntent != null && !current.contentIntent.equals(n.contentIntent) && !sameTalker && !sameResolvedReply;
+			final Conversation cached;
+			if (current.title != null && (targetChanged || replyTargetChanged || !MessageIdentityPolicy.sameConversation(current.title.toString(), current.knownKey(),
 					title.toString(), storedKey))) {
 				mConversationManager.resetConversation(id);
 				clearArchivedNotifications(id);
-			}
-			final Conversation cached = mConversationManager.getConversation(id);
+				cached = mConversationManager.getConversation(id);
+			} else cached = current;
 			cached.title = title;
 			if (extras.getBoolean(WeChatRecallEvents.VERIFIED_KEY))
 				mConversationManager.acceptTalker(cached, storedKey);
@@ -642,7 +628,6 @@ public class WeChatDecorator extends NevoDecoratorService {
 
 			String channel_id = n.getChannelId();
 			if (CHANNEL_MISC.equals(channel_id)) return Decorating.Unprocessed;	// Misc. notifications on Android 8+.
-			WeChatNotificationAppearance.mark(n);
 			
 			final CharSequence text = extras.getCharSequence(Notification.EXTRA_TEXT);
 			String content = text != null ? text.toString() : null;
@@ -660,36 +645,27 @@ public class WeChatDecorator extends NevoDecoratorService {
 				}
 			}
 			// 修正通话类型：微信 CarExtender 总是发送 [语音通话]，需要根据 id=41 通知修正为 [视频通话]
-			if (content != null && content.contains("[语音通话]") && sLastCallType != null) {
-				final long timeDiff = System.currentTimeMillis() - sLastCallTime;
-				if (timeDiff < 30000) {  // 30秒内的通话通知有效
-					if ("视频通话".equals(sLastCallType)) {
-						content = content.replace("[语音通话]", "[视频通话]");
-						extras.putCharSequence(Notification.EXTRA_TEXT, content);
-						if (BuildConfig.DEBUG) Log.d(TAG, "Corrected call type to video");
-					}
-				}
+			if (content != null && content.contains("[语音通话]") && sLastVideoCallInviteAt != 0) {
+				final long elapsed = SystemClock.elapsedRealtime() - sLastVideoCallInviteAt;
 				// H3: 使用后立即清理，避免脏数据影响后续通知
-				sLastCallType = null;
-				sLastCallTime = 0;
+				sLastVideoCallInviteAt = 0;
+				if (elapsed >= 0 && elapsed < 30_000L) {  // 30秒内的通话通知有效
+					content = content.replace("[语音通话]", "[视频通话]");
+					extras.putCharSequence(Notification.EXTRA_TEXT, content);
+					if (BuildConfig.DEBUG) Log.d(TAG, "Corrected call type to video");
+				}
 			}
 			// 撤回...
 			boolean is_recall = extras.getBoolean(NotificationMessages.RECALL_PROMPT);
-			if (content != null && content.contains("撤回")) {
-				if (CHANNEL_MISC.equals(channel_id)) {	// Misc. notifications on Android 8+.
+			if (content != null && content.contains("撤回") && n.tickerText == null) {
+				if (RecallHistory.isPrompt(content)) {
+					is_recall = true;
+					extras.putBoolean(NotificationMessages.RECALL_PROMPT, true);
+					if (BuildConfig.DEBUG) Log.d(TAG, "recall notification detected");
+				} else {
+					// E.g. web login confirmation notification.
+					if (BuildConfig.DEBUG) Log.d(TAG, "Skip further process for non-conversation notification");
 					return Decorating.Unprocessed;
-				} else if (n.tickerText == null) {		// Legacy misc. notifications.
-					if (channel_id == null) setChannelId(n, CHANNEL_MISC);
-					if (RecallHistory.isPrompt(content)) {
-						// 撤回
-						is_recall = true;
-						extras.putBoolean(NotificationMessages.RECALL_PROMPT, true);
-						if (BuildConfig.DEBUG) Log.d(TAG, "recall notification detected");
-					} else {
-						// E.g. web login confirmation notification.
-						if (BuildConfig.DEBUG) Log.d(TAG, "Skip further process for non-conversation notification");
-						return Decorating.Unprocessed;
-					}
 				}
 			}
 			if (content == null || content.isEmpty()) return Decorating.Unprocessed;
@@ -703,21 +679,13 @@ public class WeChatDecorator extends NevoDecoratorService {
 			if (is_recall) conversation.setType(conversation.isGroupChat()
 					? Conversation.TYPE_GC_RECALL : Conversation.TYPE_DM_RECALL);
 			final boolean is_group_chat = conversation.isGroupChat();
-			if (extras.containsKey(KEY_SILENT_REVIVAL)) {
-				setGroup(n, "nevo.group.auto");
-				setGroupAlertBehavior(n, Notification.GROUP_ALERT_SUMMARY);
-			}
 			if (is_group_chat && !CHANNEL_DND.equals(channel_id)) setChannelId(n, CHANNEL_GROUP_CONVERSATION);
 			else if (channel_id == null || (!is_group_chat && CHANNEL_GROUP_CONVERSATION.equals(channel_id)))
 				setChannelId(n, CHANNEL_MESSAGE);
 			extras.putBoolean(Notification.EXTRA_SHOW_WHEN, true);
 			setSortKey(n, String.valueOf(Long.MAX_VALUE - n.when + (is_group_chat ? GROUP_CHAT_SORT_KEY_SHIFT : 0))); // Place group chat below other messages
 
-			if (getAppContext() == null) {
-				Log.w(TAG, "Application context is not ready; skipping notification");
-				return Decorating.Unprocessed;
-			}
-			if (!ensureMessagingBuilder()) return Decorating.Unprocessed;
+			if (!mActive || mMessagingBuilder == null) return Decorating.Unprocessed;
 			final List<Notification> archive = getArchivedNotifications(id);
 			final MessagingStyle messaging = mMessagingBuilder.buildConversation(conversation, id, n, archive);
 			if (messaging == null) return Decorating.Unprocessed;
@@ -727,7 +695,6 @@ public class WeChatDecorator extends NevoDecoratorService {
 					extras.putBoolean(EXTRA_SUPPRESSED_RECALL, true);
 					clearArchivedNotifications(id);
 					nm.cancel(tag, id);
-					return Decorating.StopPost;
 				}
 				return Decorating.StopPost;
 			}
@@ -737,7 +704,7 @@ public class WeChatDecorator extends NevoDecoratorService {
 					extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN));
 
 			if (mImagePreviewEnabled) {
-				if (content != null && content.endsWith("[图片]")) {
+				if (content.endsWith("[图片]")) {
 					// The car conversation resolves the talker (key_username) while rebuilding; queue on that identity.
 					imagePreviews.request(getAppContext(), nm, tag, id, n, () -> cached.knownKey(), messages, imageIdentity);
 				} else {
@@ -767,22 +734,12 @@ public class WeChatDecorator extends NevoDecoratorService {
 
 			// 维护NotificationChannel
 			channel_id = n.getChannelId();
-			if (channel_id != null) { // 确保NotificationChannel存在
-				NotificationChannel channel = nm.getNotificationChannel(channel_id);
-				if (BuildConfig.DEBUG) Log.d(TAG, channel_id + " " + channel);
-				if (channel != null) return Decorating.Processed;
-				switch (channel_id) {
-					case CHANNEL_GROUP_CONVERSATION:
-					channel = makeChannel(CHANNEL_GROUP_CONVERSATION, "新群组消息通知", false);
-					break;
-					case CHANNEL_MESSAGE:
-					channel = migrate(nm, OLD_CHANNEL_MESSAGE,	CHANNEL_MESSAGE,	"新消息通知", false);
-					break;
-					case CHANNEL_MISC:
-					channel = migrate(nm, OLD_CHANNEL_MISC,		CHANNEL_MISC,		"其它通知", true);
-					break;
-				}
-				if (BuildConfig.DEBUG) Log.d(TAG, channel_id + " " + channel);
+			if (channel_id != null && nm.getNotificationChannel(channel_id) == null) {
+				NotificationChannel channel = switch (channel_id) {
+					case CHANNEL_GROUP_CONVERSATION -> makeChannel(CHANNEL_GROUP_CONVERSATION, "新群组消息通知");
+					case CHANNEL_MESSAGE -> migrate(nm, OLD_CHANNEL_MESSAGE, CHANNEL_MESSAGE, "新消息通知");
+					default -> null;
+				};
 				if (channel != null) {
 					try {
 						nm.createNotificationChannel(channel);
@@ -790,40 +747,21 @@ public class WeChatDecorator extends NevoDecoratorService {
 						Log.w(TAG, "Failed to createNotificationChannel: " + channel_id + " " + e.getMessage());
 					}
 				}
-				channel = nm.getNotificationChannel(channel_id);
-				if (BuildConfig.DEBUG) Log.d(TAG, channel_id + " " + channel);
 			}
-
-			VoiceCall.tweakIfNeeded(n);
 			return Decorating.Processed;
 		}
 
-		/** Creates the messaging builder on demand; returns false when it cannot be created. */
-		private boolean ensureMessagingBuilder() {
-			if (mMessagingBuilder != null) return true;
-			if (getAppContext() == null) return false;
-			try {
-				if (BuildConfig.DEBUG) Log.d(TAG, "mMessagingBuilder is null, initializing...");
-				mMessagingBuilder = new MessagingBuilder(getAppContext(), mReplyController);
-				return true;
-			} catch (final Exception e) {
-				Log.w(TAG, "Failed to init mMessagingBuilder: " + e.getMessage());
-				return false;
-			}
-		}
-
-		private NotificationChannel migrate(NotificationManager nm, final String old_id, final String new_id, final String new_name, final boolean silent) {
+		private NotificationChannel migrate(NotificationManager nm, final String old_id, final String new_id, final String new_name) {
 			final NotificationChannel oldChannel = nm.getNotificationChannel(old_id);
 			nm.deleteNotificationChannel(old_id);
-			if (oldChannel != null) return cloneChannel(oldChannel, new_id, new_name);
-			else return makeChannel(new_id, new_name, silent);
+			return oldChannel != null ? cloneChannel(oldChannel, new_id, new_name) : makeChannel(new_id, new_name);
 		}
 
-		private NotificationChannel makeChannel(final String channel_id, final String name, final boolean silent) {
+		private NotificationChannel makeChannel(final String channel_id, final String name) {
 			final NotificationChannel channel = new NotificationChannel(channel_id, name, NotificationManager.IMPORTANCE_HIGH/* Allow heads-up (by default) */);
-			if (silent) channel.setSound(null, null);
-			else channel.setSound(getDefaultSound(), new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-					.setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT).build());
+			channel.setSound(Settings.System.DEFAULT_NOTIFICATION_URI,
+					new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+							.setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT).build());
 			channel.enableLights(true);
 			channel.setLightColor(LIGHT_COLOR);
 			return channel;
@@ -844,18 +782,6 @@ public class WeChatDecorator extends NevoDecoratorService {
 			else clone.setVibrationPattern(channel.getVibrationPattern());
 			clone.enableVibration(channel.shouldVibrate());
 			return clone;
-		}
-
-		@Nullable private Uri getDefaultSound() {	// Before targeting O, WeChat actually plays sound by itself (not via Notification).
-			return Boolean.TRUE.equals(mWeChatTargetingO) ? Settings.System.DEFAULT_NOTIFICATION_URI : null;
-		}
-
-		private boolean isWeChatTargeting26OrAbove() {
-			try {
-				return getPackageManager().getApplicationInfo(WECHAT_PACKAGE, PackageManager.GET_UNINSTALLED_PACKAGES).targetSdkVersion >= O;
-			} catch (final PackageManager.NameNotFoundException e) {
-				return false;
-			}
 		}
 
 		@Override public synchronized void onDestroy() {

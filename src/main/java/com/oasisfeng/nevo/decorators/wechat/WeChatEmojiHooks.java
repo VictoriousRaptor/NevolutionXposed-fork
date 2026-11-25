@@ -2,7 +2,6 @@ package com.oasisfeng.nevo.decorators.wechat;
 
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageInfo;
 import android.util.Log;
 
 import com.oasisfeng.nevo.xposed.compat.XC_MethodHook;
@@ -12,6 +11,7 @@ import java.lang.reflect.Executable;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
@@ -43,14 +43,28 @@ public final class WeChatEmojiHooks {
     static boolean selectCandidate(WeChatProfileSelector.BuildId build, WeChatProfileSelector selector,
                                    WeChatProfileSelector.Cache cache, Class<?> emoji, Class<?> notifications,
                                    Class<?> message) {
+        return resolveCandidate(build, selector, cache, emoji, notifications, message) != null;
+    }
+
+    private static Method[] resolveCandidate(WeChatProfileSelector.BuildId build, WeChatProfileSelector selector,
+                                             WeChatProfileSelector.Cache cache, Class<?> emoji, Class<?> notifications,
+                                             Class<?> message) {
         // Probe the descriptor for this version name once, including for an unknown code.
         WeChatProfileSelector.Candidate<String> candidate = "8.0.80".equals(build.versionName) ? PROFILE_80
                 : build.versionCode == 3183 ? PROFILE_3183
                 : build.versionCode == 3200 ? PROFILE_3200 : PROFILE_3182;
-        return selector.select("emoji", build, Collections.singletonList(candidate), profile -> {
-            resolve(emoji, notifications, message);
+        AtomicReference<Method[]> resolved = new AtomicReference<>();
+        boolean matched = selector.select("emoji", build, Collections.singletonList(candidate), profile -> {
+            resolved.set(resolve(emoji, notifications, message));
             return true;
         }, cache).profile != null;
+        if (!matched) return null;
+        try {
+            Method[] cached = resolved.get();
+            return cached != null ? cached : resolve(emoji, notifications, message);
+        } catch (NoSuchMethodException unavailable) {
+            return null;
+        }
     }
 
     private static Method[] resolve(Class<?> emoji, Class<?> notifications, Class<?> message)
@@ -69,8 +83,7 @@ public final class WeChatEmojiHooks {
         XposedInterface.HookHandle notificationHook = null;
         NotificationScope scope = new NotificationScope();
         try {
-            PackageInfo info = context.getPackageManager().getPackageInfo(WeChatDecorator.WECHAT_PACKAGE, 0);
-            WeChatProfileSelector.BuildId build = WeChatProfileSelector.BuildId.fromPackageInfo(info);
+            WeChatProfileSelector.BuildId build = WeChatProfileSelector.BuildId.ofWeChat(context);
             if (!"8.0.79".equals(build.versionName) && !"8.0.80".equals(build.versionName)) {
                 Log.i(TAG, "source=emoji_hook_unavailable reason=unsupported_version");
                 return;
@@ -79,12 +92,12 @@ public final class WeChatEmojiHooks {
             Class<?> notifications = Class.forName("com.tencent.mm.booter.notification.m0", false, loader);
             Class<?> message = Class.forName("8.0.80".equals(build.versionName)
                     ? "com.tencent.mm.storage.f9" : "com.tencent.mm.storage.e9", false, loader);
-            if (!selectCandidate(build, selector, cache, emoji, notifications, message)) {
+            Method[] methods = resolveCandidate(build, selector, cache, emoji, notifications, message);
+            if (methods == null) {
                 Log.i(TAG, "source=emoji_hook_unavailable reason=signature_no_match version="
                         + build.versionName + "/" + build.versionCode);
                 return;
             }
-            Method[] methods = resolve(emoji, notifications, message);
             Method conversion = methods[0], notificationBuilder = methods[1];
             // The verified direct caller can otherwise retain an inlined copy of the conversion.
             if (!deoptimize.test(notificationBuilder)) throw new IllegalStateException("Notification deoptimization failed");

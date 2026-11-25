@@ -6,7 +6,6 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import com.oasisfeng.nevo.xposed.BuildConfig;
-import com.oasisfeng.nevo.xposed.compat.XposedHelpers;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -69,10 +68,15 @@ final class WeChatImageDownloader {
 		if (available) return;
 		String stage = "version";
 		try {
-			android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo("com.tencent.mm", 0);
+			WeChatProfileSelector.BuildId build = WeChatProfileSelector.BuildId.ofWeChat(context);
+			NameResolver resolver = name -> Class.forName(name, false, loader);
+			Map<String, Resolved> resolvedByLabel = new HashMap<>();
 			WeChatProfileSelector.Selection<WeChatImageProfile> choice = selector.select("image_download",
-					WeChatProfileSelector.BuildId.fromPackageInfo(info), WeChatImageProfile.CANDIDATES,
-					p -> resolve(p, name -> Class.forName(name, false, loader)) != null, cache);
+					build, WeChatImageProfile.CANDIDATES, p -> {
+						Resolved resolved = resolve(p, resolver);
+						resolvedByLabel.put(p.label, resolved);
+						return resolved != null;
+					}, cache);
 			WeChatImageProfile profile = choice.profile;
 			if (profile == null) {
 				log("large_unavailable", "reason=" + choice.kind.name().toLowerCase());
@@ -80,7 +84,8 @@ final class WeChatImageDownloader {
 			}
 
 			stage = "signature";
-			Resolved resolved = resolve(profile, name -> Class.forName(name, false, loader));
+			Resolved resolved = resolvedByLabel.get(profile.label);
+			if (resolved == null) resolved = resolve(profile, resolver);
 			callbackClass = resolved.callbackClass;
 			imageServiceClass = resolved.imageServiceClass;
 			downloadServiceClass = resolved.downloadServiceClass;
@@ -358,63 +363,46 @@ final class WeChatImageDownloader {
 	static Resolved resolve(WeChatImageProfile profile, NameResolver resolver) throws ReflectiveOperationException {
 		Resolved r = new Resolved();
 
-			Class<?> kernel = resolver.find(profile.kernel);
-			Class<?> coreStorage = resolver.find(profile.core);
-			Class<?> databaseWrapper = resolver.find(profile.database);
-			r.coreStorageGet = staticMethod(kernel, profile.coreGet, coreStorage);
-			for (Field field : coreStorage.getDeclaredFields()) {
-				if (field.getType() != databaseWrapper) continue;
-				if (Modifier.isStatic(field.getModifiers())) throw new IllegalStateException("Static database wrapper");
-				if (r.databaseField != null) throw new IllegalStateException("Ambiguous database wrapper");
-				r.databaseField = field;
-			}
-			if (r.databaseField == null) throw new IllegalStateException("Missing database wrapper");
-			r.databaseField.setAccessible(true);
-			// An interface/abstract query contract dispatches to the actual database receiver.
-			r.databaseQuery = instanceMethod(databaseWrapper, profile.query, Cursor.class, String.class, String[].class, int.class);
-			Class<?> serviceManager = resolver.find(profile.manager);
-			r.imageServiceClass = resolver.find(profile.service);
-			Class<?> imageServiceImplementation = resolver.find(profile.implementation);
-			r.downloadServiceClass = resolver.find(profile.download);
-			Class<?> msgIdTalkerClass = resolver.find("com.tencent.mm.plugin.msg.MsgIdTalker");
-			r.callbackClass = resolver.find(profile.callback);
-            Class<?> downloadInterface = resolver.find(profile.downloadInterface);
-            Class<?> serviceBase = resolver.find(profile.serviceBase);
-            if (!serviceBase.isAssignableFrom(r.imageServiceClass)
-                    || !serviceBase.isAssignableFrom(imageServiceImplementation)
-                    || !r.imageServiceClass.isAssignableFrom(imageServiceImplementation)
-                    || !downloadInterface.isAssignableFrom(r.downloadServiceClass)
-                    || !downloadInterface.isInterface() || !r.callbackClass.isInterface())
-                throw new IllegalStateException("Invalid image service inheritance");
-			r.serviceGet = staticMethod(serviceManager, "c", serviceBase, Class.class);
-			r.downloadServiceGet = concreteMethod(imageServiceImplementation, profile.downloadGet, resolver.find(profile.downloadInterface));
-			if (Modifier.isAbstract(msgIdTalkerClass.getModifiers()))
-                throw new IllegalStateException("Abstract message pair");
-			r.msgIdTalkerConstructor = msgIdTalkerClass.getDeclaredConstructor(long.class, String.class);
-			r.msgIdTalkerConstructor.setAccessible(true);
-			r.downloadMethod = concreteMethod(r.downloadServiceClass, "b", int.class, long.class, msgIdTalkerClass,
-					int.class, Object.class, int.class, r.callbackClass, int.class, boolean.class);
-			Class<?> wxgfClass = resolver.find("com.tencent.mm.plugin.gif.MMWXGFJNI");
-			r.wxgfDecode = staticMethod(wxgfClass, "wxam2PicBuf", byte[].class, byte[].class, int.class, int.class);
+		Class<?> kernel = resolver.find(profile.kernel);
+		Class<?> coreStorage = resolver.find(profile.core);
+		Class<?> databaseWrapper = resolver.find(profile.database);
+		r.coreStorageGet = WeChatReflect.staticMethod(kernel, profile.coreGet, coreStorage);
+		for (Field field : coreStorage.getDeclaredFields()) {
+			if (field.getType() != databaseWrapper) continue;
+			if (Modifier.isStatic(field.getModifiers())) throw new IllegalStateException("Static database wrapper");
+			if (r.databaseField != null) throw new IllegalStateException("Ambiguous database wrapper");
+			r.databaseField = field;
+		}
+		if (r.databaseField == null) throw new IllegalStateException("Missing database wrapper");
+		r.databaseField.setAccessible(true);
+		// An interface/abstract query contract dispatches to the actual database receiver.
+		r.databaseQuery = WeChatReflect.instanceMethod(databaseWrapper, profile.query, Cursor.class, String.class, String[].class, int.class);
+		Class<?> serviceManager = resolver.find(profile.manager);
+		r.imageServiceClass = resolver.find(profile.service);
+		Class<?> imageServiceImplementation = resolver.find(profile.implementation);
+		r.downloadServiceClass = resolver.find(profile.download);
+		Class<?> msgIdTalkerClass = resolver.find("com.tencent.mm.plugin.msg.MsgIdTalker");
+		r.callbackClass = resolver.find(profile.callback);
+		Class<?> downloadInterface = resolver.find(profile.downloadInterface);
+		Class<?> serviceBase = resolver.find(profile.serviceBase);
+		if (!serviceBase.isAssignableFrom(r.imageServiceClass)
+				|| !serviceBase.isAssignableFrom(imageServiceImplementation)
+				|| !r.imageServiceClass.isAssignableFrom(imageServiceImplementation)
+				|| !downloadInterface.isAssignableFrom(r.downloadServiceClass)
+				|| !downloadInterface.isInterface() || !r.callbackClass.isInterface())
+			throw new IllegalStateException("Invalid image service inheritance");
+		r.serviceGet = WeChatReflect.staticMethod(serviceManager, "c", serviceBase, Class.class);
+		r.downloadServiceGet = WeChatReflect.concreteMethod(imageServiceImplementation, profile.downloadGet, downloadInterface);
+		if (Modifier.isAbstract(msgIdTalkerClass.getModifiers()))
+			throw new IllegalStateException("Abstract message pair");
+		r.msgIdTalkerConstructor = msgIdTalkerClass.getDeclaredConstructor(long.class, String.class);
+		r.msgIdTalkerConstructor.setAccessible(true);
+		r.downloadMethod = WeChatReflect.concreteMethod(r.downloadServiceClass, "b", int.class, long.class, msgIdTalkerClass,
+				int.class, Object.class, int.class, r.callbackClass, int.class, boolean.class);
+		Class<?> wxgfClass = resolver.find("com.tencent.mm.plugin.gif.MMWXGFJNI");
+		r.wxgfDecode = WeChatReflect.staticMethod(wxgfClass, "wxam2PicBuf", byte[].class, byte[].class, int.class, int.class);
 
 		return r;
-	}
-
-    private static Method staticMethod(Class<?> owner, String name, Class<?> returns, Class<?>... arguments) {
-        Method result = XposedHelpers.findMethodExact(owner, name, arguments);
-        if (!Modifier.isStatic(result.getModifiers()) || result.getReturnType() != returns)
-            throw new IllegalStateException("Invalid static method: " + name);
-        return result;
-    }
-	private static Method concreteMethod(Class<?> owner, String name, Class<?> returns, Class<?>... arguments) {
-		Method method = instanceMethod(owner, name, returns, arguments);
-		if (Modifier.isAbstract(method.getModifiers())) throw new IllegalStateException("Abstract method: " + name);
-		return method;
-	}
-	private static Method instanceMethod(Class<?> owner, String name, Class<?> returns, Class<?>... arguments) {
-		Method method = XposedHelpers.findMethodExact(owner, name, arguments);
-		if (Modifier.isStatic(method.getModifiers()) || method.getReturnType() != returns) throw new IllegalStateException("Invalid instance method: " + name);
-		return method;
 	}
 
 	private static void log(String stage, String detail) {

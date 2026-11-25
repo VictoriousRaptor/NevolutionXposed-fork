@@ -24,8 +24,7 @@ final class WeChatAvatar {
     void initialize(Context context, ClassLoader loader) {
         lookup = null;
         try {
-            WeChatProfileSelector.BuildId build = WeChatProfileSelector.BuildId.fromPackageInfo(
-                    context.getPackageManager().getPackageInfo("com.tencent.mm", 0));
+            WeChatProfileSelector.BuildId build = WeChatProfileSelector.BuildId.ofWeChat(context);
             if (!supported(build.versionName, build.versionCode)) return;
             lookup = resolve(Class.forName("com.tencent.mm.modelavatar.g", false, loader), Bitmap.class);
             Log.i("WeChat.Avatar", "source=lookup_ready");

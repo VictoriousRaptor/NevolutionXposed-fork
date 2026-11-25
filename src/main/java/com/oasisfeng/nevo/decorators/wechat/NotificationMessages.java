@@ -3,7 +3,6 @@ package com.oasisfeng.nevo.decorators.wechat;
 import android.annotation.SuppressLint;
 import android.app.Notification;
 import android.content.Context;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.text.TextUtils;
@@ -22,7 +21,10 @@ import com.oasisfeng.nevo.xposed.BuildConfig;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -40,8 +42,6 @@ final class NotificationMessages {
     static final String TITLE = "nevo.conversationTitle";
     static final String KEY = "nevo.conversationKey";
     static final String PEER_ID = "nevo.notificationPeerId";
-    static final String ROUND = "nevo.conversationRound";
-    private static final String MESSAGE_ROUND = "nevo.messageRound";
     private static final String MESSAGE_NOTIFICATION_TOKEN = "nevo.messageNotificationToken";
     static final String SERVER_ID = "nevo.wechat.messageServerId";
     static final String RECALLED_IDS = "nevo.wechat.recalledServerIds";
@@ -50,6 +50,15 @@ final class NotificationMessages {
     static final String REMOTE_INPUT_SPINNER = "android.remoteInputSpinner";
     static final String HIDE_SMART_REPLIES = "android.hideSmartReplies";
     private static final Pattern UNREAD_COUNT_PREFIX = Pattern.compile("^\\[\\d+(?:条|則)?\\]");
+    private static final Set<String> IDENTITY_KEYS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            STORED, TITLE, KEY, PEER_ID,
+            SERVER_ID, RECALLED_IDS, RECALL_PROMPT, WeChatRecallEvents.VERIFIED_KEY,
+            WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN,
+            WeChatNotificationRemoval.READ_THROUGH_TOKEN,
+            ConversationClassification.TYPE, ConversationClassification.SOURCE,
+            WeChatNotificationAppearance.OWNER,
+            Notification.EXTRA_REMOTE_INPUT_HISTORY, NotificationMarkdown.RAW_TEXT,
+            Notification.EXTRA_MESSAGES, "android.messagingUser", "android.selfDisplayName")));
 
     private static final String KEY_TEXT = "text";
     private static final String KEY_TIMESTAMP = "time";
@@ -145,7 +154,7 @@ final class NotificationMessages {
         CharSequence text = NotificationMarkdown.originalMessageText(bundle);
         if (text == null) return null;
         Person person = null;
-        if (Build.VERSION.SDK_INT >= 28) {
+        if (SDK_INT >= P) {
             Parcelable value = bundle.getParcelable("sender_person");
             if (value instanceof android.app.Person) {
                 android.app.Person nativePerson = (android.app.Person) value;
@@ -247,10 +256,9 @@ final class NotificationMessages {
             Bundle metadata = entry.value.getExtras();
             metadata.putLong(MESSAGE_NOTIFICATION_TOKEN,
                     round.firstToken(entry.stableId, metadata.getLong(MESSAGE_NOTIFICATION_TOKEN)));
-            metadata.remove(MESSAGE_ROUND);
         }
         entries.removeIf(entry -> !round.retains(entry.value.getExtras().getLong(MESSAGE_NOTIFICATION_TOKEN)));
-        List<Message> result = MessageIdentityPolicy.merge(entries, 25,
+        List<Message> result = MessageIdentityPolicy.mergeDistinct(entries, 25,
                 java.util.Comparator.comparingLong(entry -> entry.value.getExtras().getLong(MESSAGE_NOTIFICATION_TOKEN)));
         if (current.extras.getBoolean(RECALL_PROMPT) || recalls.contains(current.extras.getLong(SERVER_ID)))
             current.extras.putCharSequence(Notification.EXTRA_TEXT,
@@ -262,7 +270,6 @@ final class NotificationMessages {
                 current.flags &= ~Notification.FLAG_ONLY_ALERT_ONCE;
             clearRemoteInput(current.extras);
         }
-        current.extras.remove(ROUND);
         if (round.endThroughToken > 0)
             current.extras.putLong(WeChatNotificationRemoval.READ_THROUGH_TOKEN, round.endThroughToken);
         current.extras.putString(PEER_ID, peerId(conversation));
@@ -362,7 +369,7 @@ final class NotificationMessages {
     }
 
     private static boolean hasUser(Bundle extras) {
-        if (Build.VERSION.SDK_INT >= 28 && extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON) instanceof android.app.Person)
+        if (SDK_INT >= P && extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON) instanceof android.app.Person)
             return !TextUtils.isEmpty(((android.app.Person) extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON)).getName());
         return !TextUtils.isEmpty(extras.getCharSequence(NotificationCompat.EXTRA_SELF_DISPLAY_NAME));
     }
@@ -390,22 +397,13 @@ final class NotificationMessages {
         notification.extras.putString(TITLE, string(conversation.title));
         notification.extras.putString(KEY, conversation.key);
         if (conversation.notificationPeerId != null) notification.extras.putString(PEER_ID, conversation.notificationPeerId);
-        notification.extras.remove(ROUND);
         if (conversation.round.endThroughToken > 0) notification.extras.putLong(WeChatNotificationRemoval.READ_THROUGH_TOKEN, conversation.round.endThroughToken);
     }
 
     /** BigPictureStyle may rebuild presentation extras; keep the original message identities. */
     static void copyIdentityExtras(Notification source, Notification target) {
         Bundle identity = new Bundle(source.extras);
-        java.util.Set<String> keep = new java.util.HashSet<>(Arrays.asList(STORED, TITLE, KEY, PEER_ID, ROUND,
-                SERVER_ID, RECALLED_IDS, RECALL_PROMPT, WeChatRecallEvents.VERIFIED_KEY,
-                WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN,
-                WeChatNotificationRemoval.READ_THROUGH_TOKEN,
-                ConversationClassification.TYPE, ConversationClassification.SOURCE,
-                WeChatNotificationAppearance.OWNER,
-                Notification.EXTRA_REMOTE_INPUT_HISTORY, NotificationMarkdown.RAW_TEXT,
-                Notification.EXTRA_MESSAGES, "android.messagingUser", "android.selfDisplayName"));
-        for (String key : new java.util.HashSet<>(identity.keySet())) if (!keep.contains(key)) identity.remove(key);
+        identity.keySet().retainAll(IDENTITY_KEYS);
         target.extras.putAll(identity);
     }
 

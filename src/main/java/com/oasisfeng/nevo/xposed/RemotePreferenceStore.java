@@ -16,6 +16,7 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 	static final String GROUP = "settings";
 	private static final String SCHEMA_VERSION_KEY = "settings_schema_version";
 	static final int CURRENT_SCHEMA_VERSION = 13;
+	static final String KEY_ENABLED = "WeChatDecorator.enabled";
 	static final String KEY_VOICE_TRANSCRIBE = "WeChatDecorator.voice_auto_transcribe";
 	/** Key of the removed MIUI decorator; purged from local and remote storage on migration. */
 	private static final String OBSOLETE_MIUI_KEY = "MIUIDecorator.enabled";
@@ -27,12 +28,19 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 	private static final String OBSOLETE_LAST_REPLY_KEY = "WeChatDecorator.show_last_reply";
 	static final String KEY_PRESERVE_EMOJI = "WeChatDecorator.preserve_emoji";
 	static final String[] BOOLEAN_KEYS = {
-			"WeChatDecorator.enabled",
+			KEY_ENABLED,
 			KEY_IMAGE_PREVIEW,
 			KEY_IMAGE_PREVIEW_LARGE,
 			KEY_MARKDOWN,
 			KEY_PRESERVE_EMOJI,
 			KEY_VOICE_TRANSCRIBE
+	};
+	private static final String[] OBSOLETE_KEYS = {
+			"WeChatDecorator.miui_fix",
+			OBSOLETE_MIUI_KEY,
+			OBSOLETE_MEDIA_KEY,
+			OBSOLETE_APP_NAME_KEY,
+			OBSOLETE_LAST_REPLY_KEY
 	};
 
 	private static final String TAG = "RemotePreferenceStore";
@@ -53,11 +61,7 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 		SharedPreferences.Editor editor = local.edit();
 		for (Map.Entry<String, Boolean> entry : values.entrySet())
 			editor.putBoolean(entry.getKey(), entry.getValue());
-		editor.remove("WeChatDecorator.miui_fix");
-		editor.remove(OBSOLETE_MIUI_KEY);
-		editor.remove(OBSOLETE_MEDIA_KEY);
-		editor.remove(OBSOLETE_APP_NAME_KEY);
-		editor.remove(OBSOLETE_LAST_REPLY_KEY);
+		removeObsoleteKeys(editor);
 		editor.putInt(SCHEMA_VERSION_KEY, CURRENT_SCHEMA_VERSION);
 		editor.apply();
 	}
@@ -131,12 +135,15 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 			localEditor.putBoolean(entry.getKey(), entry.getValue());
 			remoteEditor.putBoolean(entry.getKey(), entry.getValue());
 		}
-		localEditor.remove("WeChatDecorator.miui_fix").remove(OBSOLETE_MIUI_KEY).remove(OBSOLETE_MEDIA_KEY).remove(OBSOLETE_APP_NAME_KEY).remove(OBSOLETE_LAST_REPLY_KEY)
-				.putInt(SCHEMA_VERSION_KEY, CURRENT_SCHEMA_VERSION);
-		remoteEditor.remove("WeChatDecorator.miui_fix").remove(OBSOLETE_MIUI_KEY).remove(OBSOLETE_MEDIA_KEY).remove(OBSOLETE_APP_NAME_KEY).remove(OBSOLETE_LAST_REPLY_KEY)
-				.putInt(SCHEMA_VERSION_KEY, CURRENT_SCHEMA_VERSION);
+		removeObsoleteKeys(localEditor).putInt(SCHEMA_VERSION_KEY, CURRENT_SCHEMA_VERSION);
+		removeObsoleteKeys(remoteEditor).putInt(SCHEMA_VERSION_KEY, CURRENT_SCHEMA_VERSION);
 		localEditor.apply();
 		remoteEditor.apply();
+	}
+
+	private static SharedPreferences.Editor removeObsoleteKeys(SharedPreferences.Editor editor) {
+		for (String key : OBSOLETE_KEYS) editor.remove(key);
+		return editor;
 	}
 
 	static void applySchemaMigration(Map<String, Boolean> values, int schemaVersion) {
@@ -159,7 +166,7 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 	}
 
 	static boolean defaultValue(String key) {
-		return "WeChatDecorator.enabled".equals(key) || KEY_VOICE_TRANSCRIBE.equals(key);
+		return KEY_ENABLED.equals(key) || KEY_VOICE_TRANSCRIBE.equals(key);
 	}
 
 	private static boolean isBooleanKey(String key) {

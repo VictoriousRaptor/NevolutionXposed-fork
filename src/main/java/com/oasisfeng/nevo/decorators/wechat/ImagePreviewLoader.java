@@ -107,6 +107,11 @@ final class ImagePreviewLoader {
 
 	/** Cancel only image work belonging to the confirmed read generation, not a later image. */
 	synchronized void discardRead(int id, Notification notification, long readToken) {
+		discardReadTasks(id, readToken);
+		clearReadPresentation(notification, readToken);
+	}
+
+	synchronized void discardReadTasks(int id, long readToken) {
 		String prefix = id + ":";
 		for (Request request : pending.values()) {
 			if (!request.key.startsWith(prefix) || request.notificationToken == 0 || request.notificationToken > readToken) continue;
@@ -121,6 +126,9 @@ final class ImagePreviewLoader {
 				&& entry.getValue().request.notificationToken != 0 && entry.getValue().request.notificationToken <= readToken);
 		probes.entrySet().removeIf(entry -> entry.getValue().key.startsWith(prefix)
 				&& entry.getValue().notificationToken != 0 && entry.getValue().notificationToken <= readToken);
+	}
+
+	static void clearReadPresentation(Notification notification, long readToken) {
 		long origin = notification.extras.getLong(NOTIFICATION_TOKEN);
 		if (origin != 0 && origin <= readToken) clearPresentation(notification);
 	}
@@ -607,15 +615,12 @@ final class ImagePreviewLoader {
 			boolean notificationExists = false;
 			long activeToken = 0;
 			for (StatusBarNotification active : manager.getActiveNotifications()) {
-				if (active.getId() == id && Objects.equals(active.getTag(), tag)) {
-					notificationExists = true;
-					activeToken = active.getNotification().extras.getLong(TOKEN);
-				}
-				if (active.getId() == id && Objects.equals(active.getTag(), tag)
-						&& ImageCandidateSelector.matchesRequest(request.token, active.getNotification().extras.getLong(TOKEN))) {
-					current = active.getNotification();
-					break;
-				}
+				if (active.getId() != id || !Objects.equals(active.getTag(), tag)) continue;
+				notificationExists = true;
+				Notification candidate = active.getNotification();
+				activeToken = candidate.extras.getLong(TOKEN);
+				if (ImageCandidateSelector.matchesRequest(request.token, activeToken)) current = candidate;
+				break;
 			}
 			if (current == null || pending.get(request.key) != request) {
 				bitmap.recycle();

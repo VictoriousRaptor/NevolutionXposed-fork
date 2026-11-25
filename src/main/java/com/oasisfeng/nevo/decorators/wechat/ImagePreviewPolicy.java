@@ -18,15 +18,20 @@ public final class ImagePreviewPolicy {
 	private ImagePreviewPolicy() {}
 
 	public static int waitMillis(String stored) {
-		return isValidWaitMillis(stored) ? Integer.parseInt(stored.trim()) : DEFAULT_WAIT_MS;
+		int parsed = parseWaitMillis(stored);
+		return parsed >= 0 ? parsed : DEFAULT_WAIT_MS;
 	}
 
 	public static boolean isValidWaitMillis(String stored) {
-		if (stored == null) return false;
+		return parseWaitMillis(stored) >= 0;
+	}
+
+	private static int parseWaitMillis(String stored) {
+		if (stored == null) return -1;
 		try {
 			int value = Integer.parseInt(stored.trim());
-			return value >= MIN_WAIT_MS && value <= MAX_WAIT_MS;
-		} catch (NumberFormatException invalid) { return false; }
+			return value >= MIN_WAIT_MS && value <= MAX_WAIT_MS ? value : -1;
+		} catch (NumberFormatException invalid) { return -1; }
 	}
 
 	static long deadline(long started, int waitMillis, long eventObserved) {

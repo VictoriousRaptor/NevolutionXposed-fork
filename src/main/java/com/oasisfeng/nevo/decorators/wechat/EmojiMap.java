@@ -42,7 +42,6 @@ public class EmojiMap {
 			{ "撇嘴",		"Grimace",		"😖" },
 			{ "呸",		    null,   		"😖" },
 			{ "发呆",		"Scowl",		"😳" },
-			{ "脸红",		null,   		"😳" },
 			{ "得意",		"CoolGuy",		"😎" }, // missing
 			{ "流泪",		"Sob",			"😭" },
 			{ "哭",		    null,			"😭" },

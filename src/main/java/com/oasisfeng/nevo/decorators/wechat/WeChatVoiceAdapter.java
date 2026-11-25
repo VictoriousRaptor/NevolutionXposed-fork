@@ -1,8 +1,6 @@
 package com.oasisfeng.nevo.decorators.wechat;
 
 import android.content.Context;
-import android.content.pm.PackageInfo;
-import android.os.Build;
 import android.os.SystemClock;
 import android.util.Log;
 import com.oasisfeng.nevo.xposed.compat.XC_MethodHook;
@@ -48,8 +46,8 @@ final class WeChatVoiceAdapter {
     synchronized void install(Context context, ClassLoader loader) {
         if (api != null) return;
         try {
-            PackageInfo info = context.getPackageManager().getPackageInfo(WeChatDecorator.WECHAT_PACKAGE, 0);
-            Profile profile = profile(info.versionName, Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode);
+            WeChatProfileSelector.BuildId build = WeChatProfileSelector.BuildId.ofWeChat(context);
+            Profile profile = profile(build.versionName, build.versionCode);
             if (profile == null) return;
             Resolved resolved = new Resolved(profile, loader);
             handle = XposedBridge.hookMethod(resolved.serverGetter, new XC_MethodHook() {
@@ -60,7 +58,7 @@ final class WeChatVoiceAdapter {
             });
             if (handle == null) throw new IllegalStateException("No hook handle");
             api = resolved;
-            Log.i("WeChat.Voice", "adapter_ready code=" + (Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode));
+            Log.i("WeChat.Voice", "adapter_ready code=" + build.versionCode);
         } catch (Throwable failure) {
             XposedBridge.rethrowFrameworkError(failure);
             if (handle != null) handle.unhook();
@@ -247,13 +245,8 @@ final class WeChatVoiceAdapter {
         return method;
     }
     static Field field(Class<?> owner, String name, Class<?> type) throws NoSuchFieldException {
-        Field field = null;
-        for (Class<?> current = owner; current != null && field == null; current = current.getSuperclass()) {
-            try { field = current.getDeclaredField(name); } catch (NoSuchFieldException ignored) { }
-        }
-        if (field == null) throw new NoSuchFieldException(name);
+        Field field = WeChatReflect.findFieldInHierarchy(owner, name);
         if (field.getType() != type || Modifier.isStatic(field.getModifiers())) throw new NoSuchFieldException(name);
-        field.setAccessible(true);
         return field;
     }
 }

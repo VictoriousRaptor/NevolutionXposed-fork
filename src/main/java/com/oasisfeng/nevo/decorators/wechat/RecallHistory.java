@@ -21,6 +21,11 @@ final class RecallHistory {
     }
     void addAll(long[] ids) { if (ids != null) for (long id : ids) add(id); }
     boolean contains(long id) { return id > 0 && recalled.contains(id); }
+    static boolean contains(long[] ids, long target) {
+        if (target <= 0 || ids == null) return false;
+        for (long id : ids) if (id == target) return true;
+        return false;
+    }
     long[] ids() {
         long[] ids = new long[recalled.size()];
         int i = 0;

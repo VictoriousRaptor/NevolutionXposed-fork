@@ -61,7 +61,10 @@ final class MessageIdentityPolicy {
     }
 
     static <T> List<T> merge(List<Entry<T>> input, int limit, Comparator<Entry<T>> order) {
-        input = distinctStableIds(input);
+        return mergeDistinct(distinctStableIds(input), limit, order);
+    }
+
+    static <T> List<T> mergeDistinct(List<Entry<T>> input, int limit, Comparator<Entry<T>> order) {
         List<Entry<T>> result = new ArrayList<>();
         Set<String> replies = new HashSet<>();
         for (int i = 0; i < input.size(); i++) {

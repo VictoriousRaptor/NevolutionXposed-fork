@@ -20,15 +20,14 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import com.oasisfeng.nevo.decorators.wechat.ConversationManager.Conversation;
-import com.oasisfeng.nevo.sdk.NevoDecoratorService;
 import com.oasisfeng.nevo.xposed.MainHook;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Set;
 import java.util.List;
-import java.util.Map;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -58,20 +57,19 @@ import static com.oasisfeng.nevo.sdk.NevoDecoratorService.LocalDecorator.setActi
 class MessagingBuilder {
 
 	private static final String ACTION_REPLY = "REPLY";
-	private static final String ACTION_MENTION = "MENTION";
 	private static final String ACTION_SYNTHETIC_REPLY = "SYNTHETIC_REPLY";
 	private static final String SCHEME_ID = "id";
 	private static final String EXTRA_REPLY_ACTION = "pending_intent";
 	private static final String EXTRA_RESULT_KEY = "result_key";
 	private static final String EXTRA_REPLY_PREFIX = "reply_prefix";
-	private static final String DEFAULT_AUTO_REPLY_RESULT_KEY = MainHook.WECHAT_AUTO_REPLY_RESULT_KEY;
+	private static final String DEFAULT_AUTO_REPLY_RESULT_KEY = WeChatReplyProfile.RESULT_KEY;
 
 	private static void logReply(final String stage, final String detail) {
-		Log.d(TAG, "NX_REPLY stage=" + stage + (detail == null || detail.isEmpty() ? "" : " " + detail));
+		if (BuildConfig.DEBUG)
+			Log.d(TAG, "NX_REPLY stage=" + stage + (detail == null || detail.isEmpty() ? "" : " " + detail));
 	}
 
 	private static final String KEY_USERNAME = WeChatReplyProfile.USERNAME_EXTRA;
-	private static final String MENTION_SEPARATOR = " ";			// Separator between @nick and text. It's not a regular white space, but U+2005.
 
 	/** Reply availability never decides whether the conversation transcript can be rebuilt. */
 	@Nullable MessagingStyle buildConversation(final Conversation conversation, final int id,
@@ -122,35 +120,25 @@ class MessagingBuilder {
 		return SDK_INT >= S ? (FLAG_UPDATE_CURRENT | FLAG_MUTABLE) : FLAG_UPDATE_CURRENT;
 	}
 
+	@Nullable private static RemoteInput findFreeFormRemoteInput(final @Nullable Action action) {
+		if (action == null || action.actionIntent == null) return null;
+		final RemoteInput[] inputs = action.getRemoteInputs();
+		if (inputs == null) return null;
+		for (final RemoteInput input : inputs)
+			if (input != null && input.getAllowFreeFormInput()) return input;
+		return null;
+	}
+
 	@Nullable private Action replyFromActions(final int id, final Action[] actions) {
-		if (actions == null) return null;
-
-		RemoteInput replyRemoteInput = null;
-		PendingIntent onReply = null;
-
-		for (final Action action : actions) {
-			if (action == null || action.actionIntent == null) continue;
-			final RemoteInput[] remoteInputs = action.getRemoteInputs();
-			if (remoteInputs != null) {
-				for (final RemoteInput ri : remoteInputs) {
-					if (ri != null && ri.getAllowFreeFormInput()) {
-						replyRemoteInput = ri;
-						onReply = action.actionIntent;
-						break;
-					}
-				}
-				if (replyRemoteInput != null) break;
+		if (actions != null) for (final Action action : actions) {
+			final RemoteInput replyRemoteInput = findFreeFormRemoteInput(action);
+			if (replyRemoteInput != null) {
+				if (BuildConfig.DEBUG) Log.d(TAG, "Found reply action via notification actions fallback");
+				return buildNativeReplyAction(id, action.actionIntent, replyRemoteInput);
 			}
 		}
-
-		if (onReply == null || replyRemoteInput == null) {
-			if (BuildConfig.DEBUG) Log.d(TAG, "No reply action found in notification actions");
-			return null;
-		}
-
-		if (BuildConfig.DEBUG) Log.d(TAG, "Found reply action via notification actions fallback");
-
-		return buildNativeReplyAction(id, onReply, replyRemoteInput);
+		if (BuildConfig.DEBUG) Log.d(TAG, "No reply action found in notification actions");
+		return null;
 	}
 
 	/** Keep the native target even when CarExtender omits its RemoteInput descriptor. */
@@ -159,19 +147,17 @@ class MessagingBuilder {
 				.setAllowFreeFormInput(true).setLabel(REPLY_LABEL);
 		if (source != null) input.addExtras(source.getExtras());
 		RemoteInput replyInput = input.build();
-		Action.Builder action = new Action.Builder(null, REPLY_LABEL, proxyDirectReply(id, target, replyInput, null))
+		Action.Builder action = new Action.Builder(null, REPLY_LABEL, proxyDirectReply(id, target, replyInput))
 				.addRemoteInput(replyInput).setAllowGeneratedReplies(true);
 		if (SDK_INT >= P) action.setSemanticAction(Action.SEMANTIC_ACTION_REPLY);
 		return action.build();
 	}
 
 	/** Proxy RemoteInput through the local submission and dispatch lifecycle. */
-	private PendingIntent proxyDirectReply(final int id, final PendingIntent on_reply, final RemoteInput remote_input,
-			final @Nullable String mention_prefix) {
-		final Intent proxy = new Intent(mention_prefix != null ? ACTION_MENTION : ACTION_REPLY)		// Separate action to avoid PendingIntent overwrite.
+	private PendingIntent proxyDirectReply(final int id, final PendingIntent on_reply, final RemoteInput remote_input) {
+		final Intent proxy = new Intent(ACTION_REPLY)
 				.putExtra(EXTRA_REPLY_ACTION, on_reply).putExtra(EXTRA_RESULT_KEY, remote_input.getResultKey())
 				.setData(Uri.fromParts(SCHEME_ID, Integer.toString(id), null));
-		if (mention_prefix != null) proxy.putExtra(EXTRA_REPLY_PREFIX, mention_prefix);
 		return PendingIntent.getBroadcast(mContext, 0, proxy.setPackage(mContext.getPackageName()), pendingIntentFlags());
 	}
 
@@ -180,17 +166,7 @@ class MessagingBuilder {
 		final Action[] existing = n.actions;
 		final List<Action> merged = new ArrayList<>();
 		if (existing != null) for (final Action action : existing) {
-			boolean isReply = false;
-			if (action != null && action.actionIntent != null) {
-				final RemoteInput[] inputs = action.getRemoteInputs();
-				if (inputs != null) for (final RemoteInput input : inputs) {
-					if (input != null && input.getAllowFreeFormInput()) {
-						isReply = true;
-						break;
-					}
-				}
-			}
-			if (!isReply) merged.add(action);
+			if (findFreeFormRemoteInput(action) == null) merged.add(action);
 		}
 		merged.add(replyAction);
 		setActions(n, merged.toArray(new Action[0]));
@@ -248,8 +224,7 @@ class MessagingBuilder {
 		} finally {
 			finishReply(id, replyTarget, dispatched ? text : null);
 			// 延迟清除防循环标志
-			final String finalReplyKey = replyKey;
-			new Handler(Looper.getMainLooper()).post(() -> mPendingReplies.remove(finalReplyKey));
+			mMainHandler.post(() -> mPendingReplies.remove(replyKey));
 		}
 	} };
 
@@ -292,10 +267,10 @@ class MessagingBuilder {
 	MessagingBuilder(final Context context, final Controller controller) {
 		mContext = context;
 		mController = controller;
-		mUserSelf = new Person.Builder().setName("我").setIcon(loadSelfIcon()).build();
+		mUserSelf = new Person.Builder().setName("我").setIcon(loadSelfIcon(context)).build();
 
 		{
-			final IntentFilter filter = new IntentFilter(ACTION_REPLY); filter.addAction(ACTION_MENTION); filter.addDataScheme(SCHEME_ID);
+			final IntentFilter filter = new IntentFilter(ACTION_REPLY); filter.addDataScheme(SCHEME_ID);
 			ContextCompat.registerReceiver(context, mReplyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
 		}
 		{
@@ -306,117 +281,67 @@ class MessagingBuilder {
 	}
 
 	// M5: 头像缓存（进程内只解析一次；像素可复用，无需定时刷新）
-	private static IconCompat sCachedSelfIcon = null;
+	private static volatile IconCompat sCachedSelfIcon = null;
 
 	/**
 	 * 动态加载自己的微信头像
 	 * 1. 从 SharedPreferences 读取 wxid
 	 * 2. 计算 MD5 得到头像文件路径
-	 * 3. 从 /data/data/com.tencent.mm/ 加载头像
+	 * 3. 从宿主微信私有目录加载头像
 	 */
 	@Nullable
-	private static IconCompat loadSelfIcon() {
+	private static IconCompat loadSelfIcon(final Context wechatContext) {
 		if (sCachedSelfIcon != null) return sCachedSelfIcon;
+		if (wechatContext == null || !WeChatDecorator.WECHAT_PACKAGE.equals(wechatContext.getPackageName())) return null;
 		try {
-			// 获取微信应用的 Context
-			Context wechatContext = NevoDecoratorService.getAppContext();
-			if (wechatContext == null) {
-				Log.w(TAG, "loadSelfIcon: appContext is null");
-				return null;
-			}
-
-			// 创建微信的 Context 来读取 SharedPreferences
-			Context wechatPkgCtx = wechatContext.createPackageContext("com.tencent.mm",
-					Context.CONTEXT_IGNORE_SECURITY);
-
-			// 从 account_history 读取 wxid
-			SharedPreferences accountPrefs = wechatPkgCtx.getSharedPreferences(
+			SharedPreferences accountPrefs = wechatContext.getSharedPreferences(
 					"com.tencent.mm_preferences_account_history", Context.MODE_PRIVATE);
-			if (accountPrefs == null) {
-				Log.w(TAG, "loadSelfIcon: account prefs is null");
-				return null;
-			}
-
-			// 获取所有 key，找到 wxid 开头的
 			String wxid = null;
-			Map<String, ?> allPrefs = accountPrefs.getAll();
-			for (String key : allPrefs.keySet()) {
+			for (String key : accountPrefs.getAll().keySet()) {
 				if (key.startsWith("wxid_")) {
 					wxid = key;
 					break;
 				}
 			}
+			if (wxid == null) return null;
 
-			if (wxid == null) {
-				Log.w(TAG, "loadSelfIcon: wxid not found");
-				return null;
+			byte[] digest = MessageDigest.getInstance("MD5").digest(wxid.getBytes(StandardCharsets.UTF_8));
+			char[] hex = new char[digest.length * 2];
+			for (int i = 0; i < digest.length; i++) {
+				hex[i * 2] = Character.forDigit((digest[i] >>> 4) & 0xf, 16);
+				hex[i * 2 + 1] = Character.forDigit(digest[i] & 0xf, 16);
 			}
-
-			// 计算 MD5
-			MessageDigest md = MessageDigest.getInstance("MD5");
-			byte[] digest = md.digest(wxid.getBytes());
-			StringBuilder sb = new StringBuilder();
-			for (byte b : digest) {
-				sb.append(String.format("%02x", b));
-			}
-			String md5 = sb.toString();
+			String md5 = new String(hex);
 
 			// Respect the host user's data directory (including work profiles).
-			File wechatDataDir = wechatPkgCtx.getDataDir();
+			File wechatDataDir = wechatContext.getDataDir();
 			if (wechatDataDir == null) return null;
-			File microMsgDir = new File(wechatDataDir, "MicroMsg/");
-			if (!microMsgDir.exists()) {
-				Log.w(TAG, "loadSelfIcon: MicroMsg dir not found");
-				return null;
-			}
+			File[] dirs = new File(wechatDataDir, "MicroMsg").listFiles();
+			if (dirs == null) return null;
 
 			File userHashDir = null;
-			for (File dir : microMsgDir.listFiles()) {
-				if (dir.isDirectory() && dir.getName().length() > 20) {
-					// 检查是否有 avatar 子目录
-					File avatarDir = new File(dir, "avatar");
-					if (avatarDir.exists()) {
-						userHashDir = dir;
-						break;
-					}
+			for (File dir : dirs) {
+				if (dir.isDirectory() && dir.getName().length() > 20 && new File(dir, "avatar").exists()) {
+					userHashDir = dir;
+					break;
 				}
 			}
+			if (userHashDir == null) return null;
 
-			if (userHashDir == null) {
-				Log.w(TAG, "loadSelfIcon: user hash dir not found");
-				return null;
-			}
+			File avatarFile = new File(userHashDir, "avatar/" + md5.substring(0, 2) + "/"
+					+ md5.substring(2, 4) + "/user_" + md5 + ".png");
+			if (!avatarFile.isFile()) return null;
 
-			// 构建完整路径
-			String avatarPath = userHashDir.getAbsolutePath() + "/avatar/"
-					+ md5.substring(0, 2) + "/" + md5.substring(2, 4)
-					+ "/user_" + md5 + ".png";
+			Bitmap bitmap = BitmapFactory.decodeFile(avatarFile.getAbsolutePath());
+			if (bitmap == null) return null;
 
-			File avatarFile = new File(avatarPath);
-			if (!avatarFile.exists()) {
-				Log.w(TAG, "loadSelfIcon: avatar file not found");
-				return null;
-			}
-
-			if (BuildConfig.DEBUG) Log.d(TAG, "loadSelfIcon: loading avatar");
-
-			// 加载并缩放头像
-			BitmapFactory.Options options = new BitmapFactory.Options();
-			options.inSampleSize = 1;
-			Bitmap bitmap = BitmapFactory.decodeFile(avatarPath, options);
-			if (bitmap == null) {
-				Log.w(TAG, "loadSelfIcon: failed to decode bitmap");
-				return null;
-			}
-
-			// 缩放到 48dp
-			int size = (int) (48 * wechatContext.getResources().getDisplayMetrics().density);
+			int size = Math.max(1, (int) (48 * wechatContext.getResources().getDisplayMetrics().density));
 			Bitmap scaled = Bitmap.createScaledBitmap(bitmap, size, size, true);
+			if (scaled != bitmap) bitmap.recycle();
 			if (BuildConfig.DEBUG) Log.d(TAG, "loadSelfIcon: success, size=" + scaled.getWidth() + "x" + scaled.getHeight());
 			IconCompat icon = IconCompat.createWithBitmap(scaled);
 			sCachedSelfIcon = icon;
 			return icon;
-
 		} catch (Exception e) {
 			Log.w(TAG, "loadSelfIcon failed: " + e.getMessage());
 			return null;
@@ -486,15 +411,11 @@ class MessagingBuilder {
 		submitBeforeReply(notif_id, replyTarget);
 		try {
 			// 直接调用 MMAutoMessageReplyReceiver.onReceive，绕过广播系统
-			final Intent reply_intent = new Intent(MainHook.WECHAT_AUTO_REPLY_ACTION);
-			reply_intent.setPackage("com.tencent.mm");
-			reply_intent.putExtra(KEY_USERNAME, talker);
-			reply_intent.putExtra("reply_content", reply_text);
-			reply_intent.putExtra("notification_id", notif_id);
-			// 设置 RemoteInput 结果
-			final Bundle remoteInputResults = new Bundle();
-			remoteInputResults.putCharSequence(DEFAULT_AUTO_REPLY_RESULT_KEY, reply_text);
-			RemoteInput.addResultsToIntent(new RemoteInput[]{ new RemoteInput.Builder(DEFAULT_AUTO_REPLY_RESULT_KEY).build() }, reply_intent, remoteInputResults);
+			final Intent reply_intent = new Intent(WeChatReplyProfile.REPLY_ACTION)
+					.setPackage(WeChatDecorator.WECHAT_PACKAGE)
+					.putExtra(KEY_USERNAME, talker)
+					.putExtra("reply_content", reply_text)
+					.putExtra("notification_id", notif_id);
 			dispatched = dispatchSyntheticReply(context, reply_intent);
 		} catch (final RuntimeException e) {
 			logReply("synthetic_dispatch_failed", "notificationId=" + notif_id + " type=" + e.getClass().getSimpleName());
@@ -520,11 +441,13 @@ class MessagingBuilder {
 	void close() {
 		if (mClosed) return;
 		mClosed = true;
+		mMainHandler.removeCallbacksAndMessages(null);
 		try { mContext.unregisterReceiver(mReplyReceiver); } catch (final RuntimeException ignored) {}
 		try { mContext.unregisterReceiver(mSyntheticReplyReceiver); } catch (final RuntimeException ignored) {}
 		mPendingReplies.clear();
 	}
 
+	private final Handler mMainHandler = new Handler(Looper.getMainLooper());
 	private final Context mContext;
 	private static final String REPLY_LABEL = "回复";
 	private final Controller mController;

@@ -11,8 +11,7 @@ final class VoiceNotificationText {
 
     static boolean apply(Notification notification, long serverId, String transcript) {
         if (serverId <= 0 || transcript == null || transcript.isEmpty()) return false;
-        long[] recalls = notification.extras.getLongArray(NotificationMessages.RECALLED_IDS);
-        if (recalls != null) for (long recalled : recalls) if (recalled == serverId) return false;
+        if (RecallHistory.contains(notification.extras.getLongArray(NotificationMessages.RECALLED_IDS), serverId)) return false;
         Parcelable[] messages = notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES);
         if (messages == null) return false;
         Parcelable[] result = messages.clone();

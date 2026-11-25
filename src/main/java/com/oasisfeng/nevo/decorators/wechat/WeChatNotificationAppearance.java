@@ -67,7 +67,7 @@ final class WeChatNotificationAppearance {
         if (layout == 0 || (layout != messagingLayout && layout != baseLayout)) return original;
 
         NotificationCompat.MessagingStyle style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification);
-        if (style == null || style.isGroupConversation() || style.getMessages().isEmpty()) return original;
+        if (style == null || style.getMessages().isEmpty()) return original;
         // Match the framework's compact heads-up choice: last incoming, or last reply if no incoming remains.
         java.util.List<NotificationCompat.MessagingStyle.Message> messages = style.getMessages();
         NotificationCompat.MessagingStyle.Message message = messages.get(messages.size() - 1);

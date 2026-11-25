@@ -17,4 +17,8 @@ final class RecallIndex {
         RecallHistory history = conversations.get(talker);
         return history == null ? new long[0] : history.ids();
     }
+    synchronized boolean contains(String talker, long id) {
+        RecallHistory history = conversations.get(talker);
+        return history != null && history.contains(id);
+    }
 }

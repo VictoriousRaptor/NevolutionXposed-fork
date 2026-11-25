@@ -1,8 +1,6 @@
 package com.oasisfeng.nevo.decorators.wechat;
 
 import android.content.Context;
-import android.content.pm.PackageInfo;
-import android.os.Build;
 import android.util.Log;
 import com.oasisfeng.nevo.xposed.BuildConfig;
 import com.oasisfeng.nevo.xposed.compat.XC_MethodHook;
@@ -13,6 +11,7 @@ import java.lang.reflect.Modifier;
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Observes independently verified conversation read operations. */
 final class WeChatReadEvents {
@@ -21,9 +20,7 @@ final class WeChatReadEvents {
     interface NameResolver { Class<?> find(String name) throws ClassNotFoundException; }
     interface Hooker { Runnable hook(Method method, XC_MethodHook callback) throws Throwable; }
 
-
-    private static final class HookState { volatile boolean ready; }
-    private volatile HookState installed;
+    private volatile boolean ready;
     private volatile String lastHookFailureType;
 
     static boolean supports(String versionName, long versionCode) {
@@ -39,17 +36,16 @@ final class WeChatReadEvents {
     }
 
     synchronized void install(Context context, ClassLoader loader, Listener listener) {
-        if (ready()) return;
+        if (ready) return;
         String stage = "version";
         try {
-            PackageInfo info = context.getPackageManager().getPackageInfo(WeChatDecorator.WECHAT_PACKAGE, 0);
-            long code = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
-            if (!supports(info.versionName, code)) {
+            WeChatProfileSelector.BuildId build = WeChatProfileSelector.BuildId.ofWeChat(context);
+            if (!supports(build.versionName, build.versionCode)) {
                 log("read_hook_unavailable", "reason=unsupported_version");
                 return;
             }
             stage = "signature";
-            Method method = resolve(info.versionName, name -> Class.forName(name, false, loader));
+            Method method = resolve(build.versionName, name -> Class.forName(name, false, loader));
             stage = "hook";
             if (!installResolved(method, listener, (target, callback) -> {
                 XposedInterface.HookHandle handle = XposedBridge.hookMethod(target, callback);
@@ -58,7 +54,7 @@ final class WeChatReadEvents {
                 log("read_hook_unavailable", "reason=hook type=" + lastHookFailureType);
                 return;
             }
-            log("read_hook_ready", "version=" + info.versionName + " code=" + code + " match=exact");
+            log("read_hook_ready", "version=" + build.versionName + " code=" + build.versionCode + " match=exact");
         } catch (Throwable failure) {
             XposedBridge.rethrowFrameworkError(failure);
             log("read_hook_unavailable", "reason=" + stage + " type=" + failure.getClass().getSimpleName());
@@ -66,19 +62,19 @@ final class WeChatReadEvents {
     }
 
     synchronized boolean installResolved(Method method, Listener listener, Hooker hooker) {
-        if (ready()) return true;
-        HookState state = new HookState();
+        if (ready) return true;
+        AtomicBoolean active = new AtomicBoolean();
         Runnable unhook = null;
         try {
             validate(method);
             if (listener == null) throw new IllegalArgumentException("Missing read listener");
-            unhook = hooker.hook(method, callback(listener, state));
+            unhook = hooker.hook(method, callback(listener, active));
             if (unhook == null) throw new IllegalStateException("Missing read hook handle");
-            state.ready = true;
-            installed = state;
+            active.set(true);
+            ready = true;
             return true;
         } catch (Throwable failure) {
-            state.ready = false;
+            active.set(false);
             if (unhook != null) try { unhook.run(); } catch (Throwable ignored) { }
             XposedBridge.rethrowFrameworkError(failure);
             lastHookFailureType = failure.getClass().getSimpleName();
@@ -86,9 +82,9 @@ final class WeChatReadEvents {
         }
     }
 
-    boolean ready() { HookState state = installed; return state != null && state.ready; }
+    boolean ready() { return ready; }
 
-    private static XC_MethodHook callback(Listener listener, HookState state) {
+    private static XC_MethodHook callback(Listener listener, AtomicBoolean active) {
         return new XC_MethodHook() {
             // The bridge supplies the same parameter object to BEFORE and AFTER, including
             // nested calls. Weak keys also avoid retaining a capture if the bridge aborts.
@@ -97,7 +93,7 @@ final class WeChatReadEvents {
 
             @Override protected void beforeHookedMethod(MethodHookParam param) {
                 captured.remove(param);
-                if (!state.ready || param.thisObject == null || param.args == null || param.args.length != 1
+                if (!active.get() || param.thisObject == null || param.args == null || param.args.length != 1
                         || !(param.args[0] instanceof String) || ((String) param.args[0]).isEmpty()) return;
                 try {
                     Runnable commit = listener.capture((String) param.args[0]);
@@ -113,7 +109,7 @@ final class WeChatReadEvents {
 
             @Override protected void afterHookedMethod(MethodHookParam param) {
                 Runnable commit = captured.remove(param);
-                if (!state.ready || commit == null) return;
+                if (!active.get() || commit == null) return;
                 if (param.hasThrowable() || !Boolean.TRUE.equals(param.getResult())) {
                     log("read_event_ignored", "reason=unsuccessful throwable=" + param.hasThrowable());
                     return;

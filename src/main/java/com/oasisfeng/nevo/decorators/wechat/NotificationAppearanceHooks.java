@@ -45,10 +45,12 @@ public final class NotificationAppearanceHooks {
             Log.i(TAG, "source=avatar_hook_ready process=" + process);
         } catch (Throwable failure) { fallback("avatar_hook_unavailable", failure); }
 
+        boolean builderDeoptimized = false;
         if (!collapsedInstalled) try {
             NotificationAppearanceHookProfile.Header profile = NotificationAppearanceHookProfile.collapsed(
                     Notification.Builder.class, Context.class, Notification.class, RemoteViews.class);
             deoptimizeViewCallers(Notification.Builder.class, deoptimize);
+            builderDeoptimized = true;
             XposedBridge.hookMethod(profile.render, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (param.hasThrowable() || !(param.getResult() instanceof RemoteViews)) return;
@@ -70,7 +72,10 @@ public final class NotificationAppearanceHooks {
         if (!compactHeadsUpInstalled) try {
             NotificationAppearanceHookProfile.Header profile = NotificationAppearanceHookProfile.compactHeadsUp(
                     Notification.Builder.class, Context.class, Notification.class, RemoteViews.class);
-            deoptimizeViewCallers(Notification.Builder.class, deoptimize);
+            if (!builderDeoptimized) {
+                deoptimizeViewCallers(Notification.Builder.class, deoptimize);
+                builderDeoptimized = true;
+            }
             XposedBridge.hookMethod(profile.render, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (param.hasThrowable() || !(param.getResult() instanceof RemoteViews)) return;
@@ -102,7 +107,7 @@ public final class NotificationAppearanceHooks {
             NotificationAppearanceHookProfile.Header profile = NotificationAppearanceHookProfile.header(
                     Notification.Builder.class, Context.class, Notification.class, RemoteViews.class);
             ImagePreviewPresentation.imageCapabilities();
-            deoptimizeViewCallers(Notification.Builder.class, deoptimize);
+            if (!builderDeoptimized) deoptimizeViewCallers(Notification.Builder.class, deoptimize);
             XposedBridge.hookMethod(profile.render, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (param.hasThrowable() || !(param.getResult() instanceof RemoteViews)) return;

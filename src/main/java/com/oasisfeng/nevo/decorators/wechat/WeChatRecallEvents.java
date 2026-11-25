@@ -2,18 +2,18 @@ package com.oasisfeng.nevo.decorators.wechat;
 
 import android.app.Notification;
 import android.content.Context;
-import android.content.pm.PackageInfo;
 import android.util.Log;
 import com.oasisfeng.nevo.xposed.BuildConfig;
 import com.oasisfeng.nevo.xposed.compat.XC_MethodHook;
 import com.oasisfeng.nevo.xposed.compat.XposedBridge;
-import com.oasisfeng.nevo.xposed.compat.XposedHelpers;
 import io.github.libxposed.api.XposedInterface;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Adds exact notification IDs and observes recall metadata, without reading message bodies. */
 final class WeChatRecallEvents {
@@ -22,9 +22,8 @@ final class WeChatRecallEvents {
     interface Hooker { Runnable hook(Method method, XC_MethodHook callback) throws Throwable; }
     static final String VERIFIED_KEY = "nevo.wechat.verifiedNotificationKey";
     private final RecallIndex index = new RecallIndex();
-    private volatile HookState installed;
+    private volatile boolean ready;
     private volatile String lastHookFailureType;
-    private static final class HookState { volatile boolean ready; }
 
     static final class Profile {
         final String label, message, payload, serverId, talker;
@@ -32,8 +31,11 @@ final class WeChatRecallEvents {
             this.label = label; this.message = message; this.payload = payload;
             this.serverId = serverId; this.talker = talker;
         }
+        private Profile withLabel(String newLabel) {
+            return new Profile(newLabel, message, payload, serverId, talker);
+        }
         private static final Profile WX79 = new Profile("8.0.79/3182", "com.tencent.mm.storage.e9", "en.js", "I0", "N0");
-        private static final Profile WX79_3183 = new Profile("8.0.79/3183", "com.tencent.mm.storage.e9", "en.js", "I0", "N0");
+        private static final Profile WX79_3183 = WX79.withLabel("8.0.79/3183");
         private static final Profile WX79_3200 = new Profile("8.0.79/3200", "com.tencent.mm.storage.e9", "fm.js", "H0", "N0");
         private static final Profile WX80 = new Profile("8.0.80/3200", "com.tencent.mm.storage.f9", "in.hs", "I0", "P0");
         private static final Profile WX72 = new Profile("8.0.72/3085", "com.tencent.mm.storage.f9", "pm.ds", "I0", "O0");
@@ -90,39 +92,44 @@ final class WeChatRecallEvents {
 
     static Resolved resolve(Profile profile, NameResolver resolver) throws ClassNotFoundException, NoSuchFieldException {
         Class<?> item = resolver.find("com.tencent.mm.booter.notification.NotificationItem");
-        Field notification = field(item, "f", Notification.class);
-        Field itemTalker = field(item, "h", String.class);
-        Field itemServerId = field(item, "i", long.class);
-        Method publishNotification = method(item, "a", void.class, Context.class);
+        Field notification = WeChatReflect.instanceField(item, "f", Notification.class);
+        Field itemTalker = WeChatReflect.instanceField(item, "h", String.class);
+        Field itemServerId = WeChatReflect.instanceField(item, "i", long.class);
+        Method publishNotification = WeChatReflect.concreteMethod(item, "a", void.class, Context.class);
         Class<?> event = resolver.find("com.tencent.mm.autogen.events.RevokeMsgEvent");
         Class<?> payload = resolver.find(profile.payload);
-        Field eventData = field(event, "g", payload);
+        Field eventData = WeChatReflect.instanceField(event, "g", payload);
         Class<?> message = resolver.find(profile.message);
-        Field recalledMessage = field(payload, "c", message);
-        Method serverId = method(message, profile.serverId, long.class);
-        Method talker = method(message, profile.talker, String.class);
+        Field recalledMessage = WeChatReflect.instanceField(payload, "c", message);
+        Method serverId = WeChatReflect.concreteMethod(message, profile.serverId, long.class);
+        Method talker = WeChatReflect.concreteMethod(message, profile.talker, String.class);
         Class<?> eventBase = resolver.find("com.tencent.mm.sdk.event.IEvent");
         if (event.getSuperclass() != eventBase) throw new IllegalStateException("Unexpected event base");
-        Method publishEvent = method(eventBase, "e", boolean.class);
+        Method publishEvent = WeChatReflect.concreteMethod(eventBase, "e", boolean.class);
         return new Resolved(profile, event, notification, itemTalker, itemServerId, eventData,
                 recalledMessage, publishNotification, serverId, talker, publishEvent);
     }
 
     void install(Context context, ClassLoader loader, Listener listener, WeChatProfileSelector selector,
             WeChatProfileSelector.Cache cache) {
-        if (ready()) return;
+        if (ready) return;
         String stage = "version";
         try {
-            PackageInfo info = context.getPackageManager().getPackageInfo(WeChatDecorator.WECHAT_PACKAGE, 0);
-            WeChatProfileSelector.BuildId build = WeChatProfileSelector.BuildId.fromPackageInfo(info);
-            WeChatProfileSelector.Selection<Profile> choice =
-                    select(build, selector, cache, name -> Class.forName(name, false, loader));
+            WeChatProfileSelector.BuildId build = WeChatProfileSelector.BuildId.ofWeChat(context);
+            NameResolver resolver = name -> Class.forName(name, false, loader);
+            Map<String, Resolved> resolvedByLabel = new HashMap<>();
+            WeChatProfileSelector.Selection<Profile> choice = selector.select("recall", build, Profile.CANDIDATES, profile -> {
+                Resolved resolved = resolve(profile, resolver);
+                resolvedByLabel.put(profile.label, resolved);
+                return resolved != null;
+            }, cache);
             if (choice.profile == null) {
                 log("unavailable", "reason=" + choice.kind.name().toLowerCase());
                 return;
             }
             stage = "signature";
-            Resolved resolved = resolve(choice.profile, loader);
+            Resolved resolved = resolvedByLabel.get(choice.profile.label);
+            if (resolved == null) resolved = resolve(choice.profile, resolver);
             stage = "hook";
             if (!installResolved(resolved, listener, (method, callback) -> {
                 XposedInterface.HookHandle handle = XposedBridge.hookMethod(method, callback);
@@ -139,19 +146,19 @@ final class WeChatRecallEvents {
         }
     }
 
-    boolean ready() { HookState state = installed; return state != null && state.ready; }
+    boolean ready() { return ready; }
 
     boolean installResolved(Resolved resolved, Listener listener, Hooker hooker) {
-        HookState state = new HookState();
+        AtomicBoolean active = new AtomicBoolean();
         Runnable eventUnhook = null, notificationUnhook = null;
         try {
-            eventUnhook = hooker.hook(resolved.publishEvent, eventCallback(resolved, listener, state));
-            notificationUnhook = hooker.hook(resolved.publishNotification, notificationCallback(resolved, state));
-            state.ready = true;
-            installed = state;
+            eventUnhook = hooker.hook(resolved.publishEvent, eventCallback(resolved, listener, active));
+            notificationUnhook = hooker.hook(resolved.publishNotification, notificationCallback(resolved, active));
+            active.set(true);
+            ready = true;
             return true;
         } catch (Throwable failure) {
-            state.ready = false;
+            active.set(false);
             unhook(notificationUnhook);
             unhook(eventUnhook);
             XposedBridge.rethrowFrameworkError(failure);
@@ -160,10 +167,10 @@ final class WeChatRecallEvents {
         }
     }
 
-    private XC_MethodHook eventCallback(Resolved resolved, Listener listener, HookState state) {
+    private XC_MethodHook eventCallback(Resolved resolved, Listener listener, AtomicBoolean active) {
         return new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
-                if (!state.ready || !resolved.event.isInstance(param.thisObject)) return;
+                if (!active.get() || !resolved.event.isInstance(param.thisObject)) return;
                 try {
                     Object value = resolved.recalledMessage.get(resolved.eventData.get(param.thisObject));
                     if (value == null) return;
@@ -178,10 +185,10 @@ final class WeChatRecallEvents {
         };
     }
 
-    private XC_MethodHook notificationCallback(Resolved resolved, HookState state) {
+    private XC_MethodHook notificationCallback(Resolved resolved, AtomicBoolean active) {
         return new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam param) {
-                if (!state.ready) return;
+                if (!active.get()) return;
                 try {
                     Notification n = (Notification) resolved.notification.get(param.thisObject);
                     String key = (String) resolved.itemTalker.get(param.thisObject);
@@ -190,11 +197,10 @@ final class WeChatRecallEvents {
                     n.extras.putString(NotificationMessages.KEY, key);
                     n.extras.putBoolean(VERIFIED_KEY, true);
                     n.extras.putLong(NotificationMessages.SERVER_ID, id);
-                    long[] recalled = index.ids(key);
-                    n.extras.putLongArray(NotificationMessages.RECALLED_IDS, recalled);
-                    RecallHistory history = new RecallHistory(); history.addAll(recalled);
-                    n.extras.putBoolean(NotificationMessages.RECALL_PROMPT, history.contains(id));
-                    if (!history.contains(id)) n.extras.remove(WeChatDecorator.EXTRA_SUPPRESSED_RECALL);
+                    n.extras.putLongArray(NotificationMessages.RECALLED_IDS, index.ids(key));
+                    boolean isRecalled = index.contains(key, id);
+                    n.extras.putBoolean(NotificationMessages.RECALL_PROMPT, isRecalled);
+                    if (!isRecalled) n.extras.remove(WeChatDecorator.EXTRA_SUPPRESSED_RECALL);
                 } catch (Exception failure) { log("identity_error", "type=" + failure.getClass().getSimpleName()); }
             }
         };
@@ -206,26 +212,6 @@ final class WeChatRecallEvents {
             XposedBridge.rethrowFrameworkError(failure);
             log("unhook_failed", "type=" + failure.getClass().getSimpleName());
         }
-    }
-
-    private static Field field(Class<?> owner, String name, Class<?> type) throws NoSuchFieldException {
-        for (Class<?> current = owner; current != null; current = current.getSuperclass()) {
-            try {
-                Field field = current.getDeclaredField(name);
-                if (field.getType() != type || Modifier.isStatic(field.getModifiers()))
-                    throw new IllegalStateException("Unexpected field signature");
-                field.setAccessible(true); return field;
-            } catch (NoSuchFieldException ignored) { }
-        }
-        throw new NoSuchFieldException(name);
-    }
-
-    private static Method method(Class<?> owner, String name, Class<?> result, Class<?>... arguments) {
-        Method method = XposedHelpers.findMethodExact(owner, name, arguments);
-        int modifiers = method.getModifiers();
-        if (method.getReturnType() != result || Modifier.isStatic(modifiers) || Modifier.isAbstract(modifiers))
-            throw new IllegalStateException("Unexpected method signature");
-        return method;
     }
 
     private static void log(String stage, String details) {
