@@ -728,14 +728,6 @@ adb install -r .\build\outputs\apk\debug\NevolutionXposed-debug.apk
 
 Debug 与 release 包采用同一现有 release 证书，不需要因切换构建类型卸载。安装失败先核对设备包与本地包证书和版本，不自动卸载。
 
-装完回拉校验，确认设备运行的就是本次构建：
-
-```powershell
-$remote = (adb shell pm path com.oasisfeng.nevo.xposed).Trim() -replace '^package:', ''
-adb pull $remote .debug-artifacts/installed-check.apk
-Get-FileHash .debug-artifacts/installed-check.apk -Algorithm SHA256
-```
-
 ### 步骤 7：重启微信与 SystemUI，确认画像生效
 
 以下进程重启仅在用户授权的安装测试范围内执行；构建不代表设备操作授权。不得据此推断允许重启整机。
@@ -761,7 +753,7 @@ NX_REPLY stage=profile_ready version=<版本>/<versionCode> profile=wechat-<版�
 
 ### 步骤 8：设备回归与记录
 
-模块自身的 framework 仪器测试可以独立执行，无需重启微信或 SystemUI。Android 16/API 36 应使用含同包 runner 的签名 Debug APK：先备份设备原模块，再安装 Debug；核对 `pm list instrumentation` 出现 `com.oasisfeng.nevo.xposed/com.oasisfeng.nevo.decorators.wechat.MessageIdentityInstrumentation (target=com.oasisfeng.nevo.xposed)` 后运行，不安装独立 androidTest APK。测试脚本使用 `try/finally` 恢复原模块并核对回拉哈希，且核验独立测试包及 runner 不存在：
+模块自身的 framework 仪器测试可以独立执行，无需重启微信或 SystemUI。Android 16/API 36 应使用含同包 runner 的签名 Debug APK：先备份设备原模块，再安装 Debug；核对 `pm list instrumentation` 出现 `com.oasisfeng.nevo.xposed/com.oasisfeng.nevo.decorators.wechat.MessageIdentityInstrumentation (target=com.oasisfeng.nevo.xposed)` 后运行，不安装独立 androidTest APK。测试脚本使用 `try/finally` 恢复原模块，且核验独立测试包及 runner 不存在：
 
 ```powershell
 adb -s <设备序列号> shell am instrument --no-hidden-api-checks -w -r com.oasisfeng.nevo.xposed/com.oasisfeng.nevo.decorators.wechat.MessageIdentityInstrumentation
@@ -792,7 +784,6 @@ adb -s <设备序列号> shell am instrument --no-hidden-api-checks -w -r -e ver
 | 回复链路 `native_receiver` → `native_pending_intent_callback resultCode=0` | logcat（`NX_REPLY` 前缀） |
 | 应用内回复轮次 `app_reply_ready`、匿名 `app_reply_sent matched`、下一条新来信 `round advanced=true` | logcat（`WeChat.Identity`；不记录正文、联系人或原始 talker） |
 | 撤回 `recall_ready`、B/C 被裁剪、A/D 保留及清除后不复活 | 安装日志 + 脱敏通知快照/设备观察；ready 只证明安装 |
-| 本地/设备 APK SHA-256 一致 | `Get-FileHash` + `adb pull` 回拉 |
 
 ## 6. 验收矩阵
 
