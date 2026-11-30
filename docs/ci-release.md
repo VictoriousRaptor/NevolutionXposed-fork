@@ -26,7 +26,7 @@ After the build job passes, master pushes and manual master runs build and verif
 and publish it with SHA256SUMS.txt. Tags use v<versionName>-build.<run number> so multiple
 master updates at the same app version have distinct releases. Reruns preserve
 an already published release. For reference, v3.2.0 used Android versionCode 13; 3.5.0 used versionCode 18, and the current app
-version is 3.6.0 with versionCode 21. Version 3.4.0 used versionCode 17.
+version is 3.6.1 with versionCode 22. Version 3.4.0 used versionCode 17.
 Bump versionCode for the next app version. CI run numbers do not alter Android versionCode.
 
 Version 3.5.0 ends notification rounds at reply submission or a supported native
@@ -59,5 +59,5 @@ Fork secrets are not copied to the upstream repository when the PR is merged.
 
 GitHub Actions must be enabled in the fork. The release job requests contents:
 write for creating tags and releases; the build job has read-only permissions.
-The workflow uses JDK 17, Android SDK Platform 37.0, Build Tools 36.0.0 and the project's checked
+The workflow uses JDK 17, Android SDK Platform 37.2, Build Tools 36.0.0 and the project's checked
 Gradle distribution checksum. Hosted runners use the official Gradle URL.

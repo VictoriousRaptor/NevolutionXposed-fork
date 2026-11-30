@@ -31,12 +31,19 @@ final class WeChatImageProfile {
         download = source.download; callback = source.callback;
     }
 
+    private static final WeChatImageProfile WX80_3220 = new WeChatImageProfile("8.0.80/3220",
+            new String[]{"bg5.z", "fr3.g", "ab0.l", "eg5.b", "s51.e", "oa0.d",
+                    "g61.k0", "i4", "com.tencent.mm.vfs.z6", "f"},
+            new String[]{"com.tencent.mm.storage.f9", "O0", "A0", "G0"},
+            new String[]{"zp0.j1", "zp0.b0", "gg5.k0", "x", "f", "fi5.n0", "fi5.m",
+                    "ma0.y", "la0.e", "Hj", "ma0.x", "g61.j", "ma0.w"});
     private static final WeChatImageProfile WX80_3200 = new WeChatImageProfile("8.0.80/3200",
             new String[]{"gh5.z", "ks3.g", "dc0.l", "jh5.b", "y61.e", "rb0.d",
                     "m71.k0", "z4", "com.tencent.mm.vfs.z6", "f"},
             new String[]{"com.tencent.mm.storage.f9", "P0", "D0", "I0"},
             new String[]{"fr0.j1", "fr0.b0", "lh5.k0", "x", "f", "kj5.n0", "kj5.m",
                     "pb0.y", "ob0.e", "Kj", "pb0.x", "m71.j", "pb0.w"});
+    private static final WeChatImageProfile WX80_3202 = new WeChatImageProfile("8.0.80/3202", WX80_3200);
     private static final WeChatImageProfile WX79_3182 = new WeChatImageProfile("8.0.79/3182",
             new String[]{"gh5.z", "lr3.f", "sb0.l", "jh5.b", "h61.e", "gb0.d",
                     "v61.l0", "I3", "com.tencent.mm.vfs.z6", "f"},
@@ -70,6 +77,8 @@ final class WeChatImageProfile {
                     "pa0.y", "oa0.e", "ej", "pa0.x", "x51.j", "pa0.w"});
 
     static WeChatImageProfile forVersion(String name, long code) {
+        if ("8.0.80".equals(name) && code == 3220) return WX80_3220;
+        if ("8.0.80".equals(name) && code == 3202) return WX80_3202;
         if ("8.0.80".equals(name) && code == 3200) return WX80_3200;
         if ("8.0.79".equals(name) && code == 3182) return WX79_3182;
         if ("8.0.79".equals(name) && code == 3183) return WX79_3183;
@@ -80,13 +89,14 @@ final class WeChatImageProfile {
         return null;
     }
     static final java.util.List<WeChatProfileSelector.Candidate<WeChatImageProfile>> CANDIDATES =
-            java.util.Arrays.asList(candidate("8.0.80",3200), candidate("8.0.79",3182), candidate("8.0.79",3183),
+            java.util.Arrays.asList(candidate("8.0.80",3220), candidate("8.0.80",3200), candidate("8.0.80",3202),
+                    candidate("8.0.79",3182), candidate("8.0.79",3183),
                     candidate("8.0.79",3200), candidate("8.0.72",3085),
                     candidate("8.0.77",3160), candidate("8.0.77",3141));
     private static WeChatProfileSelector.Candidate<WeChatImageProfile> candidate(String name, long code) {
         String id = "image-" + name + "/" + code;
         return new WeChatProfileSelector.Candidate<>(id,name,code,forVersion(name,code),
-                code == 3183 ? "image-8.0.79/3182" : id);
+                code == 3183 ? "image-8.0.79/3182" : code == 3202 ? "image-8.0.80/3200" : id);
     }
 
 }

@@ -56,9 +56,14 @@ public final class WeChatReplyProfile {
 			new String[] { "lt1.a" }, new String[] { "c", "d", "b" });
 	private static final WeChatReplyProfile RELEASE_8_0_79_3183 =
 			RELEASE_8_0_79_3182.withLabel("wechat-8.0.79/3183");
+	private static final WeChatReplyProfile RELEASE_8_0_80_3220 = new WeChatReplyProfile(
+			"wechat-8.0.80/3220", new String[] { RECEIVER_CLASS }, new String[] { "z2.s1" },
+			new String[] { "ys1.a" }, new String[] { "c", "d", "b" });
 	private static final WeChatReplyProfile RELEASE_8_0_80_3200 = new WeChatReplyProfile(
 			"wechat-8.0.80/3200", new String[] { RECEIVER_CLASS }, new String[] { "a3.s1" },
 			new String[] { "bu1.a" }, new String[] { "c", "d", "b" });
+	private static final WeChatReplyProfile RELEASE_8_0_80_3202 =
+			RELEASE_8_0_80_3200.withLabel("wechat-8.0.80/3202");
 	private static final WeChatReplyProfile RELEASE_8_0_79_3200 = new WeChatReplyProfile(
 			"wechat-8.0.79/3200", new String[] { RECEIVER_CLASS }, new String[] { "z2.s1" },
 			new String[] { "os1.a" }, new String[] { "c", "d", "b" });
@@ -105,7 +110,10 @@ public final class WeChatReplyProfile {
 	/** Only APK-verified profiles participate in same-name experimental matching. */
 	public static List<WeChatProfileSelector.Candidate<WeChatReplyProfile>> candidates() {
 		return Arrays.asList(
+				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3220.label, "8.0.80", 3220L, RELEASE_8_0_80_3220),
 				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3200.label, "8.0.80", 3200L, RELEASE_8_0_80_3200),
+				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3202.label, "8.0.80", 3202L,
+						RELEASE_8_0_80_3202, RELEASE_8_0_80_3200.label),
 				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_79_3182.label, "8.0.79", 3182L, RELEASE_8_0_79_3182),
 				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_79_3183.label, "8.0.79", 3183L,
 						RELEASE_8_0_79_3183, RELEASE_8_0_79_3182.label),
@@ -136,11 +144,13 @@ public final class WeChatReplyProfile {
 	}
 
 	public static WeChatReplyProfile forPackage(String versionName, long versionCode) {
+		if ("8.0.80".equals(versionName) && versionCode == 3220L) return RELEASE_8_0_80_3220;
+		if ("8.0.80".equals(versionName) && versionCode == 3202L) return RELEASE_8_0_80_3202;
 		if ("8.0.80".equals(versionName)) return versionCode == 3200L ? RELEASE_8_0_80_3200 : LEGACY;
 		if ("8.0.79".equals(versionName) && versionCode == 3182L) return RELEASE_8_0_79_3182;
 		if ("8.0.79".equals(versionName) && versionCode == 3183L) return RELEASE_8_0_79_3183;
 		if ("8.0.79".equals(versionName) && versionCode == 3200L) return RELEASE_8_0_79_3200;
-		if ("8.0.79".equals(versionName) || versionCode == 3182L || versionCode == 3183L || versionCode == 3200L) return LEGACY;
+		if ("8.0.79".equals(versionName) || versionCode == 3182L || versionCode == 3183L || versionCode == 3200L || versionCode == 3220L) return LEGACY;
 		if ("8.0.77".equals(versionName) && versionCode == 3141L) return RELEASE_8_0_77_3141;
 		if ("8.0.77".equals(versionName) && versionCode == 3160L) return RELEASE_8_0_77;
 		// Other 8.0.77 builds must not reuse a different build's obfuscated layout.

@@ -27,7 +27,11 @@ final class WeChatVoiceAdapter {
     private static final Layout WX80 = new Layout("f9", "P0", "lb", "kb", "Ij", "n1", "d1", "Kj", "kk");
 
     static Profile profile(String name, long code) {
-        if ("8.0.80".equals(name) && code == 3200)
+        if ("8.0.80".equals(name) && code == 3220)
+            return new Profile("w41.z1", "q71.w0", "im", "E1", "G0", "A0", "z0",
+                    "fi5", "mc0.b", "ep3.u0", "jv5",
+                    new Layout("f9", "O0", "lb", "kb", "Fj", "n1", "d1", "Hj", "hk"));
+        if ("8.0.80".equals(name) && (code == 3200 || code == 3202))
             return new Profile("c61.y1", "w81.w0", "in", "r1", "I0", "D0", "C0",
                     "kj5", "pd0.b", "jq3.u0", "pw5", WX80);
         if (!"8.0.79".equals(name)) return null;

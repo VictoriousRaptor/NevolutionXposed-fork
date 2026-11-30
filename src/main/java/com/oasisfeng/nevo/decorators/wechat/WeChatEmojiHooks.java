@@ -25,8 +25,8 @@ public final class WeChatEmojiHooks {
     private WeChatEmojiHooks() {}
 
     static boolean supports(String versionName, long versionCode) {
-        return ("8.0.80".equals(versionName) && versionCode == 3200) || "8.0.79".equals(versionName)
-                && (versionCode == 3182 || versionCode == 3183 || versionCode == 3200);
+        return "8.0.80".equals(versionName) && (versionCode == 3200 || versionCode == 3202 || versionCode == 3220)
+                || "8.0.79".equals(versionName) && (versionCode == 3182 || versionCode == 3183 || versionCode == 3200);
     }
 
     private static final WeChatProfileSelector.Candidate<String> PROFILE_3182 =
@@ -39,6 +39,12 @@ public final class WeChatEmojiHooks {
     private static final WeChatProfileSelector.Candidate<String> PROFILE_80 =
             new WeChatProfileSelector.Candidate<>("emoji-8.0.80/3200", "8.0.80", 3200, "8.0.80/3200");
 
+    private static final WeChatProfileSelector.Candidate<String> PROFILE_80_3202 =
+            new WeChatProfileSelector.Candidate<>("emoji-8.0.80/3202", "8.0.80", 3202, "8.0.80/3202");
+
+    private static final WeChatProfileSelector.Candidate<String> PROFILE_80_3220 =
+            new WeChatProfileSelector.Candidate<>("emoji-8.0.80/3220", "8.0.80", 3220, "8.0.80/3220");
+
     /** The candidate is accepted only after both methods have been checked in full. */
     static boolean selectCandidate(WeChatProfileSelector.BuildId build, WeChatProfileSelector selector,
                                    WeChatProfileSelector.Cache cache, Class<?> emoji, Class<?> notifications,
@@ -50,9 +56,9 @@ public final class WeChatEmojiHooks {
                                              WeChatProfileSelector.Cache cache, Class<?> emoji, Class<?> notifications,
                                              Class<?> message) {
         // Probe the descriptor for this version name once, including for an unknown code.
-        WeChatProfileSelector.Candidate<String> candidate = "8.0.80".equals(build.versionName) ? PROFILE_80
-                : build.versionCode == 3183 ? PROFILE_3183
-                : build.versionCode == 3200 ? PROFILE_3200 : PROFILE_3182;
+        WeChatProfileSelector.Candidate<String> candidate = "8.0.80".equals(build.versionName)
+                ? (build.versionCode == 3220 ? PROFILE_80_3220 : build.versionCode == 3202 ? PROFILE_80_3202 : PROFILE_80)
+                : (build.versionCode == 3183 ? PROFILE_3183 : build.versionCode == 3200 ? PROFILE_3200 : PROFILE_3182);
         AtomicReference<Method[]> resolved = new AtomicReference<>();
         boolean matched = selector.select("emoji", build, Collections.singletonList(candidate), profile -> {
             resolved.set(resolve(emoji, notifications, message));

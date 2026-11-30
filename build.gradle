@@ -30,13 +30,13 @@ if (! project.plugins.hasPlugin("com.android.feature")) apply plugin: 'com.andro
 android {
 	namespace 'com.oasisfeng.nevo.xposed'
 	compileSdk 37
-	compileSdkMinor 0
+	compileSdkMinor 2
 
 	defaultConfig {
 		minSdk 26
 		targetSdk 34
-		versionCode 21
-		versionName "3.6.0"
+		versionCode 22
+		versionName "3.6.1"
 		buildConfigField 'boolean', 'IMAGE_DIAGNOSTICS', 'false'
 		testInstrumentationRunner "com.oasisfeng.nevo.decorators.wechat.MessageIdentityInstrumentation"
 	}

@@ -24,7 +24,8 @@ final class WeChatReadEvents {
     private volatile String lastHookFailureType;
 
     static boolean supports(String versionName, long versionCode) {
-        return ("8.0.80".equals(versionName) && versionCode == 3200) || "8.0.79".equals(versionName) && (versionCode == 3182 || versionCode == 3183);
+        return "8.0.80".equals(versionName) && (versionCode == 3200 || versionCode == 3202 || versionCode == 3220)
+                || "8.0.79".equals(versionName) && (versionCode == 3182 || versionCode == 3183);
     }
 
     static Method resolve(String versionName, NameResolver resolver) throws ClassNotFoundException, NoSuchMethodException {

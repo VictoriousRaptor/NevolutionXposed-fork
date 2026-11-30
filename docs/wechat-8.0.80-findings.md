@@ -1,4 +1,4 @@
-# 微信 8.0.80 / 3200 适配记录
+# 微信 8.0.80 适配记录
 
 样本来自指定真机上已安装的 `com.tencent.mm`。包管理器报告 versionName **8.0.80**、versionCode **3200**。从设备回拉的 base APK SHA-256 为 `2acfe78eab287899c2d7ee77ccdb624e57af5cdb1969e3418fb22daceb9515d3`。样本、DEX、原始描述符和定点 JADX 输出保存在本地忽略目录 `.debug-artifacts/wechat-8.0.80/`。8.0.79 的同号安装包另有独立映射。
 
@@ -22,3 +22,36 @@
 主机单元测试 383 项通过。Debug、androidTest、Release 构建通过，三个 APK 均通过签名校验并匹配既有 release 证书。在指定真机用单独的 app_process 进程运行模块的 WeChatDescriptorChecks，加载已安装微信的类，42 项描述符检查通过。临时检查文件已清理。中图资源路径及图片字段顺序另做了 DEX 核对。
 
 本次没有在微信主进程观察 hook 安装，也没有执行真实回复、应用内已读、收图、撤回、语音转写或通知显示验收。
+
+## 手机构建 3202
+
+样本来自 USB 调试连接的手机。`com.tencent.mm` 由 Google Play 安装，包管理器报告 `8.0.80 / 3202`，ABI 为 arm64-v8a。设备 base APK 的 SHA-256 为 `098fa3574e188a8b36bf85cef67db1fb312675a7fb94992052ebeca413ec4bcd`。APK、采集报告和原始 DEX 描述符保存在本地忽略目录 `.debug-artifacts/wechat-8.0.80-3202/`。
+
+依据 DEX 类定义、字段和方法描述符、指令操作码和引用目标，逐项对比了上表涉及的 49 个类。3202 与 3200 的适配签名相同，代码为两组构建保留各自的精确匹配。下表给出 3202 的原始锚点，完整类型沿用上方 3200 表格。
+
+| 功能 | 3202 的 DEX 锚点 |
+| --- | --- |
+| 通知回复 | `classes12.dex` 的 `MMAutoMessageReplyReceiver.onReceive(Context,Intent): void` 调用 `a3.s1.b(Intent): Bundle` 并读取 `key_voice_reply_text`。三次门禁调用依次为 `bu1.a.c()/d()/b(): boolean`。 |
+| 已读、头像和 Emoji | `classes11.dex` 的 `storage.m4.b0(String): boolean` 保留 updateUnreadByTalker 分支。头像为 `com.tencent.mm.modelavatar.g.a(String): Bitmap`。`classes12.dex` 的 `notification.m0.a` 直接调用 `smiley.g.d(String): String`。 |
+| 消息身份与撤回 | `classes11.dex` 的 `storage.f9` 经 `dz0.q3` 继承 `ln.d8`，从 `I0()/P0()/D0()` 读取服务端 ID、会话和发送方向。撤回负载仍为 `in.hs.c: storage.f9`，通知发布入口与字段仍为 `NotificationItem.a(Context): void` 和 `f/h/i`。 |
+| 图片 | `dc0.l` 的三个收图入口、`gh5.z` 状态及 `ks3.g` 字段顺序一致，路径仍为 `m71.k0.z4`，普通图下载为 `m71.j.b`，中图资源由 `pw5.e0/x/y` 解析。 |
+| 语音 | `c61.y1`、`w81.w0/n1/d1`、`storage.lb/kb`、`pd0.b`、`jq3.u0` 与 `pw5` 布局一致。`ExtTranslateVoiceEvent.g/h` 仍为 `in.z8/in.a9`。 |
+
+回复接收器另以 JADX `--rename-flags none --single-class` 核对，输出保存在本地 `reply-receiver.java`。3.6.1 的 385 项主机单测通过。Debug、androidTest 和 Release 均使用既有 release 证书并通过 16 KB 对齐检查。手机在 Android 17 上通过 109 项 framework 回归（0 跳过）和 42 项已安装微信描述符检查。
+
+Debug 重启微信后，从主进程日志确认通知回复精确匹配及车载门禁、独立已读、撤回、Emoji、头像及取消观察、图片事件和普通大图、语音 adapter 均就绪。图片事件记录 `midPath=true`。测试后已覆盖安装正式 3.6.1，测试 runner 和独立测试包均不在设备上。正式包重启微信后复核回复、车载门禁、Emoji、语音和头像就绪。真实消息收发、撤回触发、图片下载、语音转写完成和 OEM 通知显示仍待交互验收。
+
+## 平板构建 3220
+
+样本来自已连接平板的已安装包 `com.tencent.mm`，版本为 8.0.80 / 3220，ABI 为 arm64-v8a。base APK SHA-256 为 `024c53bfc192c463d56b66a676d9133f6d5b1cdcd435601d02d4f6632a333152`。APK 与原始 DEX 描述符解析结果保存在本地忽略目录 `.debug-artifacts/wechat-8.0.80-3220/`。以下使用与 3200 表相同的包名前缀和平台类型缩写。
+
+| 功能 | 3220 的 DEX 签名与核对结果 |
+| --- | --- |
+| 通知回复 | 同一接收器的 `onReceive(Context,Intent): void` 调用静态 `z2.s1.b(Intent): Bundle` 及 `ys1.a.c()/d()/b(): boolean`。 |
+| 消息身份与已读 | `storage.f9` 经 `xx0.q3` 继承 `lm.d8`。实例方法 `G0(): long`、`O0(): String`、`A0(): int` 分别读取 field_msgSvrId、field_talker、field_isSend。`storage.m4.b0(String): boolean` 含 updateUnreadByTalker 分支。 |
+| 撤回、头像与 Emoji | `events.RevokeMsgEvent.g: im.hs`，`im.hs.c: storage.f9`。NotificationItem 字段及入口、头像入口与上表相同。通知构建方法 `m0.a` 仍直接调用 `smiley.g.d(String): String`。 |
+| 图片事件与路径 | `ab0.l.l(bg5.z): eg5.b`、`handleDataFromRemote(bg5.z,s51.e): eg5.b`、`handleDataFromFile(bg5.z,oa0.d): eg5.b`。状态由 `bg5.z.f(String): Object` 读取。`fr3.g` 继承 `fr3.h`，其构造器中 localId、svrId、createTime、talker、type、isSender 的字段位置为 0、1、2、3、4、9。普通路径为 `g61.k0.i4(storage.f9,String,boolean): String`。 |
+| 图片下载与中图 | 静态 `zp0.j1.x(): zp0.b0`、`zp0.b0.f: gg5.k0`、`gg5.k0.f(String,String[],int): Cursor`。静态 `fi5.n0.c(Class): fi5.m` 解析 ma0.y，`la0.e.Hj(): ma0.x` 返回下载接口。`g61.j.b(long,com.tencent.mm.plugin.msg.MsgIdTalker,int,Object,int,ma0.w,int,boolean): int`。中图使用 `jv5.e0.valueOf(String): jv5.e0`、`jv5.x.a(storage.f9,jv5.e0): jv5.x`、`jv5.y.g(jv5.x,Boolean,boolean,int,Object): String`。 |
+| 语音 | `storage.f9.z0(): String` 取文件标识，静态 `w41.z1.u(): String` 取账号。静态 `q71.w0.Fj(): storage.lb` 与 `storage.lb.E1(String): storage.kb` 读取转写缓存；静态 `q71.w0.Hj(): q71.n1` 与 `q71.n1.E1(String): q71.d1` 读取音频记录。字段名与类型同 3200 表。媒体服务 ep3.u0 的实现 `mc0.b.hk(jv5.x,String,boolean): String` 含 getVoiceFullPath 分支。ExtTranslateVoiceEvent 的 g/h 分别为 im.z8 / im.a9，输入与完成回调字段同上表。 |
+
+此前验证：383 项主机单元测试通过，Debug 和 androidTest APK 构建成功，Debug APK 的签名证书与项目现有 release 证书一致。平板独立 app_process 加载已安装微信，42 项描述符检查通过，临时文件已清理。3.6.1 的主机测试覆盖了 3220 的精确版本门禁。本轮仅连接 3202 手机，3220 的进程内 hook 安装、真实收发及通知交互仍待验证。

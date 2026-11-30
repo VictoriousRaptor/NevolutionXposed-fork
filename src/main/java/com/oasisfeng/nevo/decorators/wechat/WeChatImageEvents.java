@@ -79,7 +79,8 @@ final class WeChatImageEvents {
 			if (resolved == null) resolved = resolve(profile, resolver);
 			String resourcePackage = null;
 			if ("8.0.79".equals(build.versionName) && build.versionCode == 3183) resourcePackage = "nw5";
-			if ("8.0.80".equals(build.versionName) && build.versionCode == 3200) resourcePackage = "pw5";
+			if ("8.0.80".equals(build.versionName) && build.versionCode == 3220) resourcePackage = "jv5";
+			if ("8.0.80".equals(build.versionName) && (build.versionCode == 3200 || build.versionCode == 3202)) resourcePackage = "pw5";
 			if (resourcePackage != null) {
 				try { midImagePath = resolveMidImage(loader, resolved, resourcePackage); }
 				catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
