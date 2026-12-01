@@ -5,6 +5,7 @@
 	<string name="settings_title">NevolutionXposed settings</string>
 	<string name="wechat_image_preview_description">Received image preview</string>
 	<string name="settings_core_category">Core feature</string>
+	<string name="settings_chat_input_category">Chat &amp; input</string>
 	<string name="settings_apply_title">Applying changes</string>
 	<string name="settings_restart_summary">Restart the affected target process after changing a setting. WeChat enhancement is enabled by default.</string>
 	<string name="settings_project_url_title">Project URL</string>
@@ -31,4 +32,6 @@
 
     <string name="decorator_wechat_voice_transcribe_title">Automatically transcribe voice messages</string>
     <string name="decorator_wechat_voice_transcribe_description">Automatically transcribe new voice messages using WeChat’s native service. May use the network. Restart the WeChat process after changing this setting.</string>
+    <string name="decorator_wechat_physical_keyboard_enter_ime_title">Let IME handle physical Enter in chat</string>
+    <string name="decorator_wechat_physical_keyboard_enter_ime_description">Prevent WeChat from intercepting physical keyboard Enter and Shift+Enter before the IME in chat input boxes, so your IME can confirm candidates or insert newlines while Ctrl+Enter still sends via IME action. Works independently of WeChat notification enhancement. Restart the WeChat process after changing this setting.</string>
 </resources>

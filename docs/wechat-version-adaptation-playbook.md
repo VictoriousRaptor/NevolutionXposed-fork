@@ -1,5 +1,26 @@
 # 微信版本适配手册
 
+## 聊天输入框物理键盘回车交由输入法（Pre-IME 放行，模块 3.7.0）
+
+本能力在微信主进程 `com.tencent.mm` 的 `Application.onCreate(): void` AFTER 链路独立初始化（`WeChatKeyboardHooks.install`），不注入 `com.android.systemui`，与通知回复、图片、已读、撤回、Emoji、头像、语音等功能的版本门禁完全独立，且不依赖「微信通知增强」总开关（`WeChatDecorator.enabled`）。
+
+- **独立功能开关与配置迁移**：设置页「聊天与输入」分组下新增 `WeChatDecorator.physical_keyboard_enter_ime`（默认关闭，修改后需重启微信生效）。`RemotePreferenceStore.CURRENT_SCHEMA_VERSION` 升至 `14`，缺失值在首次远端同步时保留已有远端选择，均缺失时默认为关闭。
+- **Hook 目标、完整签名与回调时机**：
+  - `com.tencent.mm.ui.widget.MMEditText.onKeyPreIme(int, android.view.KeyEvent): boolean`（BEFORE，要求本类声明、非 static、非 abstract、返回原始 `boolean`）
+  - `com.tencent.mm.ui.widget.cedit.api.MMCustomEditText.onKeyPreIme(int, android.view.KeyEvent): boolean`（BEFORE，同上；另沿父类链按 `getInputExtras(boolean): android.os.Bundle` 解析非 static/非 abstract 实例方法，缺失时回退到视图祖先判定）
+- **版本匹配与降级语义**：不设微信 `versionName`/`versionCode` 白名单门禁，依赖上述未混淆 Framework 覆写及严格签名校验跨版本通用启用。两个编辑器目标各自独立安装，单一类缺失或签名变化仅跳过该目标，两者均不可用或运行期抛出非 `XposedFrameworkError` 异常时保守降级、保留微信原生行为，不阻断输入或聊天流程。
+- **精准放行条件**：仅在独立开关开启、且同时满足以下条件时于 BEFORE 返回 `false`（跳过微信 Pre-IME 抢占，使 `ACTION_DOWN` / 重复事件 / `ACTION_UP` 成对进入 `ImeInputStage`）：
+  1. `keyCode` 为 `KeyEvent.KEYCODE_ENTER`（66）或 `KeyEvent.KEYCODE_NUMPAD_ENTER`（160）；`KEYCODE_BACK`（4）及其他按键原样透传；
+  2. 目标视图为聊天主输入框：`getInputExtras(false)` 中 `"IS_CHAT_EDITOR"` 为 `true`，或向上最多 16 层视图祖先中存在 `com.tencent.mm.pluginsdk.ui.chat.ChatFooter`；不依赖混淆资源 ID，不误伤搜索框与单行表单；
+  3. 物理键盘事件：`event != null`、`event.getDeviceId() != KeyCharacterMap.VIRTUAL_KEYBOARD`（-1）且 `(event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) == 0`，不限制设备形态（平板/手机外接键盘均适用）；
+  4. 修饰键过滤：经 `KeyEvent.normalizeMetaState` 归一化后不含 `Alt`、`Meta`、`Sym`、`Function` 修饰位（忽略 `CapsLock`/`NumLock`/`ScrollLock`），即放行无修饰回车、`Shift + Enter` 与 `Ctrl + Enter`（交由输入法处理或触发 `IME_ACTION_SEND`），不触碰 Post-IME 的 `OnEditorActionListener` 或 `OnKeyListener`。
+- **离线反编译依据**：离线核对本地 `.debug-artifacts/` 中的 `8.0.78/3180`、`8.0.79/3183`、`8.0.79/3200`、手机 `8.0.80/3202`（SHA-256 `098fa3574e188a8b36bf85cef67db1fb312675a7fb94992052ebeca413ec4bcd`）及平板 `8.0.80/3220`（SHA-256 `024c53bfc192c463d56b66a676d9133f6d5b1cdcd435601d02d4f6632a333152`）。全 APK 仅 `MMEditText.onKeyPreIme` 与 `MMCustomEditText.onKeyPreIme` 调用 `ChatFooter` 唯一注册的 Pre-IME 回车监听器（`8.0.80/3220` 为 `com.tencent.mm.pluginsdk.ui.chat.f2`，`8.0.80/3202` 为 `chat.h2`）；该监听器在平板/平行视界/折叠屏分屏下无视微信「回车键发送消息」设置、未排除 `Shift` 且未区分 `ACTION_DOWN`/`ACTION_UP` 即触发发送按钮点击。放行后输入法调用 `IME_ACTION_SEND`（4）仍由 `ChatFooter` 的 `OnEditorActionListener` 正常发送。
+- **诊断日志与回归场景**：
+  - 所有构建在初始化时输出 `WeChat.Keyboard` 的 `source=keyboard_hook_ready`（附已安装目标类名）或 `source=keyboard_hook_unavailable`；
+  - 仅 `BuildConfig.DEBUG` 在 `onKeyPreIme` 收到 Enter / Numpad Enter 时输出单行结构化 `source=pre_ime_enter` 元数据（视图类名、开关状态、`chatEditor`、keyCode、action、repeat、metaState、deviceId、flags、bypassed），绝不记录输入正文、联系人或会话标识。
+  - 真机回归须覆盖：平板外接物理键盘下 composing 态按 Enter/小键盘 Enter 上屏、空闲态按 Enter 换行、`Shift + Enter` 交由输入法、`Ctrl + Enter` 经输入法 `IME_ACTION_SEND` 发送、关闭通知增强总开关时独立生效、搜索框按 Enter 保持搜索、软键盘回车不受影响、`Back` 键收起输入法正常。
+- **验证状态**：已完成离线源码核对（5 个微信构建）、3.7.0（`versionCode 23`）的 394 项主机单元测试（0 失败、0 错误、0 跳过，含 8 项 `WeChatKeyboardHooksTest` 与 21 项 `RemotePreferenceStoreTest`）、Release / Debug / androidTest 三包 release 签名一致验签及 16 KB 对齐检查（Release 非 debuggable、无测试入口）。用户已在平板实测通过本次物理键盘回车放行功能，随后设备已覆盖安装 3.7.0 Release 替换临时 Debug 包，核验无 `DEBUGGABLE` 且无独立测试包残留。微信 `MMCustomEditText` 分支与非平板形态外接键盘实测留待后续场景覆盖。
+
 ## 微信 8.0.80 / 3202（手机，模块 3.6.1）
 
 仅当版本名为 `8.0.80` 且版本号为 `3202` 时选择本次精确画像。设备 APK 的原始描述符和调用链与 3200 一致。回复、图片事件和普通大图、撤回分别通过各自的完整签名校验，3202 与 3200 在同名未知代码上每个功能只探测一次共享签名。Emoji 的三个 8.0.80 构建共享同一对方法，同名未知代码只探测一次。独立已读、头像、语音与中图资源要求已核对的精确组合，3202 使用 `pw5` 的中图与语音资源布局。

@@ -15,9 +15,10 @@ import com.oasisfeng.nevo.decorators.wechat.ImagePreviewPolicy;
 final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenceChangeListener {
 	static final String GROUP = "settings";
 	private static final String SCHEMA_VERSION_KEY = "settings_schema_version";
-	static final int CURRENT_SCHEMA_VERSION = 13;
+	static final int CURRENT_SCHEMA_VERSION = 14;
 	static final String KEY_ENABLED = "WeChatDecorator.enabled";
 	static final String KEY_VOICE_TRANSCRIBE = "WeChatDecorator.voice_auto_transcribe";
+	static final String KEY_PHYSICAL_KEYBOARD_ENTER_IME = "WeChatDecorator.physical_keyboard_enter_ime";
 	/** Key of the removed MIUI decorator; purged from local and remote storage on migration. */
 	private static final String OBSOLETE_MIUI_KEY = "MIUIDecorator.enabled";
 	private static final String OBSOLETE_MEDIA_KEY = "MediaDecorator.enabled";
@@ -33,7 +34,8 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 			KEY_IMAGE_PREVIEW_LARGE,
 			KEY_MARKDOWN,
 			KEY_PRESERVE_EMOJI,
-			KEY_VOICE_TRANSCRIBE
+			KEY_VOICE_TRANSCRIBE,
+			KEY_PHYSICAL_KEYBOARD_ENTER_IME
 	};
 	private static final String[] OBSOLETE_KEYS = {
 			"WeChatDecorator.miui_fix",

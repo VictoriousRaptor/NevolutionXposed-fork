@@ -22,6 +22,7 @@
 	<string name="settings_title">女娲石 Xposed 设置</string>
 	<string name="wechat_image_preview_description">收到的图片预览</string>
 	<string name="settings_core_category">核心功能</string>
+	<string name="settings_chat_input_category">聊天与输入</string>
 	<string name="settings_apply_title">应用设置</string>
 	<string name="settings_restart_summary">修改后请重启对应的目标进程。微信增强默认开启。</string>
 	<string name="settings_project_url_title">项目地址</string>
@@ -45,4 +46,6 @@
 
     <string name="decorator_wechat_voice_transcribe_title">语音自动转文字</string>
     <string name="decorator_wechat_voice_transcribe_description">自动将新收到的语音转为文字，使用微信原生服务，可能联网。修改后重启微信进程生效。</string>
+    <string name="decorator_wechat_physical_keyboard_enter_ime_title">物理键盘回车交由输入法处理</string>
+    <string name="decorator_wechat_physical_keyboard_enter_ime_description">阻止微信在聊天输入框的 Pre-IME 阶段截走物理键盘回车与 Shift+Enter 直接发送，交由输入法完成候选上屏或换行，同时保留 Ctrl+Enter 经输入法发送。独立于“微信通知增强”开关生效。修改后需要重启微信进程。</string>
 </resources>

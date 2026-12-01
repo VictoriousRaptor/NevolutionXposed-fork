@@ -24,6 +24,7 @@ import com.oasisfeng.nevo.sdk.NevoDecoratorService.LocalDecorator;
 import com.oasisfeng.nevo.decorators.wechat.WeChatDecorator;
 import com.oasisfeng.nevo.decorators.wechat.WeChatReplyProfile;
 import com.oasisfeng.nevo.decorators.wechat.WeChatEmojiHooks;
+import com.oasisfeng.nevo.decorators.wechat.WeChatKeyboardHooks;
 import com.oasisfeng.nevo.decorators.wechat.WeChatProfileCache;
 import com.oasisfeng.nevo.decorators.wechat.WeChatProfileSelector;
 import com.oasisfeng.nevo.decorators.wechat.NotificationMarkdownHooks;
@@ -319,6 +320,11 @@ public class MainHook extends XposedModule {
 								() -> pref.getBoolean(RemotePreferenceStore.KEY_ENABLED, true)
 										&& pref.getBoolean(RemotePreferenceStore.KEY_PRESERVE_EMOJI, false),
 									MainHook.this::deoptimize, WeChatDecorator.Local.profileSelector(), sProfileCache);
+						ClassLoader wechatLoader = context.getClassLoader() != null
+								? context.getClassLoader() : loadPackageParam.classLoader;
+						WeChatKeyboardHooks.install(wechatLoader,
+								() -> pref.getBoolean(RemotePreferenceStore.KEY_PHYSICAL_KEYBOARD_ENTER_IME, false),
+								processName);
 						resolveReplyProfile(context);
 						if (sReplyProfile != null && sReplyProfile.isUsable()) hookAutoReplyReceiver(sReplyProfile);
 						// Install the car-mode gate bypass before WeChat builds its

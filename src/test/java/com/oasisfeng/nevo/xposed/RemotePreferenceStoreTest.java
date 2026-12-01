@@ -3,6 +3,7 @@ package com.oasisfeng.nevo.xposed;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -11,9 +12,18 @@ import java.util.Map;
 import org.junit.Test;
 
 public class RemotePreferenceStoreTest {
+	@Test public void physicalKeyboardEnterDefaultsOffAndPreservesExplicitChoices() {
+		String key = RemotePreferenceStore.KEY_PHYSICAL_KEYBOARD_ENTER_IME;
+		assertEquals(14, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
+		Map<String, Boolean> upgraded = RemotePreferenceStore.migratedLocalValues(Collections.emptyMap(), 13);
+		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(upgraded, Collections.emptyMap()).get(key));
+		assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(upgraded, Collections.singletonMap(key, true)).get(key));
+		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(Collections.singletonMap(key, false), Collections.singletonMap(key, true)).get(key));
+		assertEquals(Boolean.TRUE, RemotePreferenceStore.migratedLocalValues(Collections.singletonMap(key, true), 13).get(key));
+	}
 	@Test public void voiceDefaultsOnButPreservesExplicitLocalAndRemoteChoices() {
 		String key = RemotePreferenceStore.KEY_VOICE_TRANSCRIBE;
-		assertEquals(13, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
+		assertTrue(RemotePreferenceStore.CURRENT_SCHEMA_VERSION >= 13);
 		Map<String, Boolean> upgraded = RemotePreferenceStore.migratedLocalValues(Collections.emptyMap(), 12);
 		assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(upgraded, Collections.emptyMap()).get(key));
 		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(upgraded, Collections.singletonMap(key, false)).get(key));
@@ -86,6 +96,7 @@ public class RemotePreferenceStoreTest {
 		assertEquals(Boolean.FALSE, merged.get(RemotePreferenceStore.KEY_IMAGE_PREVIEW));
 		assertEquals(Boolean.FALSE, merged.get(RemotePreferenceStore.KEY_IMAGE_PREVIEW_LARGE));
 		assertEquals(Boolean.FALSE, merged.get(RemotePreferenceStore.KEY_MARKDOWN));
+		assertEquals(Boolean.FALSE, merged.get(RemotePreferenceStore.KEY_PHYSICAL_KEYBOARD_ENTER_IME));
 		assertFalse(merged.containsKey("MIUIDecorator.enabled"));
 	}
 

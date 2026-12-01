@@ -26,7 +26,7 @@ After the build job passes, master pushes and manual master runs build and verif
 and publish it with SHA256SUMS.txt. Tags use v<versionName>-build.<run number> so multiple
 master updates at the same app version have distinct releases. Reruns preserve
 an already published release. For reference, v3.2.0 used Android versionCode 13; 3.5.0 used versionCode 18, and the current app
-version is 3.6.1 with versionCode 22. Version 3.4.0 used versionCode 17.
+version is 3.7.0 with versionCode 23. Version 3.4.0 used versionCode 17.
 Bump versionCode for the next app version. CI run numbers do not alter Android versionCode.
 
 Version 3.5.0 ends notification rounds at reply submission or a supported native

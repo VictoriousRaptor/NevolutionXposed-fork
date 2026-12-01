@@ -108,6 +108,13 @@ final class WeChatDescriptorChecks {
                 throw new AssertionError("Emoji production profile did not resolve");
             v.checks++;
         }
+        WeChatKeyboardHooks.resolveOnKeyPreIme(v.type(WeChatKeyboardHooks.MM_EDIT_TEXT_CLASS));
+        v.checks++;
+        Class<?> customEditText = v.type(WeChatKeyboardHooks.MM_CUSTOM_EDIT_TEXT_CLASS);
+        WeChatKeyboardHooks.resolveOnKeyPreIme(customEditText);
+        if (WeChatKeyboardHooks.resolveGetInputExtras(customEditText) == null)
+            throw new AssertionError("MMCustomEditText.getInputExtras(boolean) did not resolve");
+        v.checks++;
         return v.checks;
     }
 
