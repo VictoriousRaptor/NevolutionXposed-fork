@@ -1,5 +1,19 @@
 # 微信版本适配手册
 
+## 微信 8.0.80 的 ClawBot 转发入口
+
+微信主进程初始化时按 `versionName=8.0.80` 与 `versionCode=3200、3202 或 3220` 同时精确匹配。安装前校验页头、宿主 Activity getter、入口配置读取及其直接调用者的完整方法签名和配置参数类型，并对直接调用者取消优化。签名或安装失败时沿用微信原生行为。适配签名和 APK 静态证据见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
+
+设置页「聊天与输入」下的「转发到 ClawBot」使用独立偏好 `WeChatDecorator.clawbot_forward`，默认关闭。配置 schema 为 `15`，缺失值沿用首次远端同步的现有选择，两端均缺失时默认关闭。修改后重启微信进程。开启时，页头渲染前为带有转发操作 UIC 的选人页恢复原生 ClawBot 标记，`RepairerConfigShowWeClawBotEntrance` 在进程内返回开启值，「转发到其他应用」面板也读取此配置。ClawBot 联系人资格、普通列表排除条件、选人确认和合并聊天记录 ZIP 分支沿用微信逻辑。
+
+`WeChat.ClawBotForward` 的 `stage=ready` 表示 hook 安装完成，`stage=unavailable` 表示适配失败。Debug 在补上入口标记或调整入口配置时记录对应阶段。回归覆盖关闭独立开关、关闭通知增强后单独开启 ClawBot、文字和媒体的「转发到其他应用」入口、无可用机器人账号的页面及原生合并转发。入口可见性与实际投递分别验证。
+
+随原内容附发的 ClawBot 文本摘要使用同一精确版本范围，并在微信主进程独立安装。安装前校验摘要发送、记录准备、旧应用消息发送和原生类型判断的完整签名及字段类型，并对摘要写入的直接调用者和旧应用消息发送方法取消优化。开启独立开关时仅跳过 `@weclaw` 的单独附发文本。旧应用消息发送先检查开关和 `s0.b: String` 收件人，再为 ClawBot 读取消息类型和调用原生分类。原生文本替代、合并聊天记录和其他收件人的路径继续照常处理。签名或安装失败时沿用微信原生发送。适配签名及各类型的路径见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
+
+`WeChat.ClawBotSummary` 的 `stage=ready` 表示安装完成，`stage=unavailable` 表示适配失败。Debug 记录 `stage=companion_skipped` 及发送路径。回归检查单图、文件和视频保留原内容与原发送结果，确认普通文本、仅支持摘要的消息、合并聊天记录及非 ClawBot 收件人继续执行微信原生流程。
+
+文字转发适配沿用相同精确版本门禁，在逐条转发、普通发送和 ClawBot 发送构造范围内识别收件人。文字类型由微信的原生转发分类判断。已有正文的调用沿用原发送参数，逐条转发使用原生正文提取方法。只有文字摘要的替换阶段需要额外签名校验与取消优化，校验或安装失败时沿用微信的文字路径。诊断使用 `stage=text_ready`、`stage=text_unavailable` 和 Debug 的 `stage=original_text`。回归覆盖单条和逐条转发、群聊来信、多行正文、合并聊天记录和其他收件人。签名及来源见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
+
 ## 聊天输入框物理键盘回车交由输入法（Pre-IME 放行，模块 3.7.0）
 
 本能力在微信主进程 `com.tencent.mm` 的 `Application.onCreate(): void` AFTER 链路独立初始化（`WeChatKeyboardHooks.install`），不注入 `com.android.systemui`，与通知回复、图片、已读、撤回、Emoji、头像、语音等功能的版本门禁完全独立，且不依赖「微信通知增强」总开关（`WeChatDecorator.enabled`）。

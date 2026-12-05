@@ -110,6 +110,18 @@ final class WeChatDescriptorChecks {
         }
         WeChatKeyboardHooks.resolveOnKeyPreIme(v.type(WeChatKeyboardHooks.MM_EDIT_TEXT_CLASS));
         v.checks++;
+        WeChatClawBotForward.Profile clawBot = WeChatClawBotForward.profile(info.versionName, info.versionCode);
+        if (clawBot != null) {
+            WeChatClawBotForward.resolve(clawBot, v.loader);
+            v.type(clawBot.forwardAction());
+            v.checks++;
+        }
+        WeChatClawBotSummary.Profile summary = WeChatClawBotSummary.profile(info.versionName, info.versionCode);
+        if (summary != null) {
+            WeChatClawBotSummary.resolve(summary, v.loader);
+            WeChatClawBotSummary.resolveText(summary, v.loader);
+            v.checks += 2;
+        }
         Class<?> customEditText = v.type(WeChatKeyboardHooks.MM_CUSTOM_EDIT_TEXT_CLASS);
         WeChatKeyboardHooks.resolveOnKeyPreIme(customEditText);
         if (WeChatKeyboardHooks.resolveGetInputExtras(customEditText) == null)

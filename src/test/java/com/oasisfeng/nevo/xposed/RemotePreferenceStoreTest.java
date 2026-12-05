@@ -12,9 +12,21 @@ import java.util.Map;
 import org.junit.Test;
 
 public class RemotePreferenceStoreTest {
+	@Test public void clawBotForwardDefaultsOffAndMigratesIndependentlyOfNotificationEnhancement() {
+		String key = RemotePreferenceStore.KEY_CLAWBOT_FORWARD;
+		assertEquals(15, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
+		Map<String, Boolean> upgraded = RemotePreferenceStore.migratedLocalValues(
+				Collections.singletonMap(RemotePreferenceStore.KEY_ENABLED, false), 14);
+		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(upgraded, Collections.emptyMap()).get(key));
+		Map<String, Boolean> merged = RemotePreferenceStore.merge(upgraded, Collections.singletonMap(key, true));
+		assertEquals(Boolean.TRUE, merged.get(key));
+		assertEquals(Boolean.FALSE, merged.get(RemotePreferenceStore.KEY_ENABLED));
+		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(Collections.singletonMap(key, false), merged).get(key));
+	}
+
 	@Test public void physicalKeyboardEnterDefaultsOffAndPreservesExplicitChoices() {
 		String key = RemotePreferenceStore.KEY_PHYSICAL_KEYBOARD_ENTER_IME;
-		assertEquals(14, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
+		assertTrue(RemotePreferenceStore.CURRENT_SCHEMA_VERSION >= 14);
 		Map<String, Boolean> upgraded = RemotePreferenceStore.migratedLocalValues(Collections.emptyMap(), 13);
 		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(upgraded, Collections.emptyMap()).get(key));
 		assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(upgraded, Collections.singletonMap(key, true)).get(key));

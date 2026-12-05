@@ -17,10 +17,13 @@ import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import com.oasisfeng.nevo.sdk.HookSupport;
 import com.oasisfeng.nevo.sdk.NevoDecoratorService;
 import com.oasisfeng.nevo.sdk.NevoDecoratorService.LocalDecorator;
+import com.oasisfeng.nevo.decorators.wechat.WeChatClawBotForward;
+import com.oasisfeng.nevo.decorators.wechat.WeChatClawBotSummary;
 import com.oasisfeng.nevo.decorators.wechat.WeChatDecorator;
 import com.oasisfeng.nevo.decorators.wechat.WeChatReplyProfile;
 import com.oasisfeng.nevo.decorators.wechat.WeChatEmojiHooks;
@@ -322,6 +325,9 @@ public class MainHook extends XposedModule {
 									MainHook.this::deoptimize, WeChatDecorator.Local.profileSelector(), sProfileCache);
 						ClassLoader wechatLoader = context.getClassLoader() != null
 								? context.getClassLoader() : loadPackageParam.classLoader;
+						BooleanSupplier clawBotEnabled = () -> pref.getBoolean(RemotePreferenceStore.KEY_CLAWBOT_FORWARD, false);
+						WeChatClawBotForward.install(context, wechatLoader, clawBotEnabled, MainHook.this::deoptimize);
+						WeChatClawBotSummary.install(context, wechatLoader, clawBotEnabled, MainHook.this);
 						WeChatKeyboardHooks.install(wechatLoader,
 								() -> pref.getBoolean(RemotePreferenceStore.KEY_PHYSICAL_KEYBOARD_ENTER_IME, false),
 								processName);

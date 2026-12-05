@@ -32,6 +32,8 @@
 
     <string name="decorator_wechat_voice_transcribe_title">Automatically transcribe voice messages</string>
     <string name="decorator_wechat_voice_transcribe_description">Automatically transcribe new voice messages using WeChat’s native service. May use the network. Restart the WeChat process after changing this setting.</string>
+	<string name="decorator_wechat_clawbot_forward_title">Forward to ClawBot</string>
+	<string name="decorator_wechat_clawbot_forward_description">Show ClawBot under Forward to other apps and skip extra text summaries attached to supported media. Restart WeChat after changing this setting.</string>
     <string name="decorator_wechat_physical_keyboard_enter_ime_title">Let IME handle physical Enter in chat</string>
     <string name="decorator_wechat_physical_keyboard_enter_ime_description">Prevent WeChat from intercepting physical keyboard Enter and Shift+Enter before the IME in chat input boxes, so your IME can confirm candidates or insert newlines while Ctrl+Enter still sends via IME action. Works independently of WeChat notification enhancement. Restart the WeChat process after changing this setting.</string>
 </resources>

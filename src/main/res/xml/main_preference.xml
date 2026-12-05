@@ -48,6 +48,11 @@
 	<PreferenceCategory
 		android:title="@string/settings_chat_input_category">
 		<CheckBoxPreference
+			android:key="WeChatDecorator.clawbot_forward"
+			android:defaultValue="false"
+			android:summary="@string/decorator_wechat_clawbot_forward_description"
+			android:title="@string/decorator_wechat_clawbot_forward_title"/>
+		<CheckBoxPreference
 			android:key="WeChatDecorator.physical_keyboard_enter_ime"
 			android:defaultValue="false"
 			android:summary="@string/decorator_wechat_physical_keyboard_enter_ime_description"
