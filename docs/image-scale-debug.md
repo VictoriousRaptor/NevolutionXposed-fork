@@ -1,5 +1,8 @@
 # Debug 图片缩放对比
 
+> [!NOTE]
+> 生产微信图片预览已定型采用 `fitStart` 后，一次性 Debug 桌面测试入口 `ImageScaleTestActivity` 及其对应 `src/debug/` 演示布局与素材已从代码库移除。下文保留当时用于手动对比三种缩放模式的经验记录与验证背景。
+
 仅 Debug APK 增加独立的“图片缩放测试”桌面入口，页面和资源全部位于 `src/debug/`，不会进入 Release。复用现有 AppCompat，不增加依赖、不改变微信或 SystemUI hook，不修改生产图片预览、版本画像及 1.5 秒等待策略。
 
 页面提供六项手动对比：保留方形 Lenna / 完整打码 Lenna 的 `fitCenter` / `centerCrop` 四项，末尾新增方形与完整图各一项 `fitStart`。`fitStart` 按原比例完整显示，并对齐图片区域左上边缘。页面内的图片区域统一为 160 dp 高，灰色底用于辨认留白；每项按钮以独立 ID 发出本地测试通知。通知使用 `DecoratedCustomViewStyle` 和对应缩放模式的 `RemoteViews` 展开布局，图片区域同为 160 dp 高；收起及正常横幅的正文显示 `[图片]`，手动展开显示图片。系统包装、实际宽度及可用高度可能与页面预览不同，应以设备通知为准。

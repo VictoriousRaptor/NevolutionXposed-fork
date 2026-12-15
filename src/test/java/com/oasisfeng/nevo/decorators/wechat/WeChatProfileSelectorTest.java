@@ -1,6 +1,8 @@
 package com.oasisfeng.nevo.decorators.wechat;
 
+import android.content.SharedPreferences;
 import org.junit.Test;
+import java.lang.reflect.Proxy;
 import java.util.*;
 import static org.junit.Assert.*;
 import static com.oasisfeng.nevo.decorators.wechat.WeChatProfileSelector.*;
@@ -86,11 +88,78 @@ public class WeChatProfileSelectorTest {
         assertEquals(MatchKind.NO_MATCH, selector().select("image", b, candidates, p -> false, cache).kind);
         assertEquals("79", cache.read("reply", b, 1));
     }
+    @Test public void newProcessSelectionRevalidatesStoredCandidateAndSeparatesBuilds() {
+        FakePreferences store = new FakePreferences();
+        BuildId build = new BuildId("8.0.79", 3183, 100);
+        Candidate<String> candidate = new Candidate<>("wechat-8.0.79/3182", "8.0.79", 3182, "profile");
+        Candidate<String> other = new Candidate<>("wechat-8.0.79/other", "8.0.79", 3180, "other");
+        Cache first = WeChatProfileSelector.sharedPreferencesCache(store.preferences());
+        assertEquals(MatchKind.EXPERIMENTAL, new WeChatProfileSelector(1).select(
+                "reply", build, Arrays.asList(candidate, other), p -> p.equals("profile"), first).kind);
+        assertEquals(candidate.id, first.read("reply", build, 1));
+
+        int[] probes = { 0 };
+        Cache next = WeChatProfileSelector.sharedPreferencesCache(store.preferences());
+        assertEquals(candidate.id, new WeChatProfileSelector(1).select("reply", build,
+                Arrays.asList(candidate, other), p -> { probes[0]++; return true; }, next).id);
+        assertEquals(1, probes[0]);
+        assertEquals(MatchKind.AMBIGUOUS, new WeChatProfileSelector(1).select(
+                "reply", new BuildId("8.0.79", 3183, 101),
+                Arrays.asList(candidate, other), p -> true, next).kind);
+        assertNull(next.read("reply", build, 2));
+    }
+    @Test public void failedApplyDoesNotBlockSelection() {
+        FakePreferences store = new FakePreferences();
+        store.failApply = true;
+        Cache prefCache = WeChatProfileSelector.sharedPreferencesCache(store.preferences());
+        BuildId build = new BuildId("8.0.79", 3183, 100);
+        assertThrows(IllegalStateException.class, () -> prefCache.write("reply", build, 1, "wechat-8.0.79/3182"));
+        assertEquals(MatchKind.EXPERIMENTAL, new WeChatProfileSelector(1).select(
+                "reply", build, Arrays.asList(new Candidate<>(
+                        "wechat-8.0.79/3182", "8.0.79", 3182, "profile")), p -> true, prefCache).kind);
+        store.failApply = false;
+        prefCache.write("reply", build, 1, "wechat-8.0.79/3182");
+        assertEquals("wechat-8.0.79/3182", prefCache.read("reply", build, 1));
+        prefCache.remove("reply", build, 1);
+        assertNull(prefCache.read("reply", build, 1));
+    }
     private static class MemoryCache implements Cache {
         final Map<String, String> ids = new HashMap<>();
         private String key(String f, BuildId b, int r) { return WeChatProfileSelector.cacheKey(f, b, r); }
         public String read(String f, BuildId b, int r) { return ids.get(key(f,b,r)); }
         public void write(String f, BuildId b, int r, String id) { ids.put(key(f,b,r), id); }
         public void remove(String f, BuildId b, int r) { ids.remove(key(f,b,r)); }
+    }
+    private static final class FakePreferences {
+        final Map<String, String> values = new HashMap<>();
+        boolean failApply = false;
+
+        SharedPreferences preferences() {
+            return (SharedPreferences) Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[] { SharedPreferences.class }, (proxy, method, args) -> {
+                        if (method.getName().equals("getString")) return values.getOrDefault(args[0], (String) args[1]);
+                        if (method.getName().equals("edit")) return editor();
+                        throw new UnsupportedOperationException(method.getName());
+                    });
+        }
+
+        SharedPreferences.Editor editor() {
+            Map<String, String> changes = new HashMap<>();
+            return (SharedPreferences.Editor) Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[] { SharedPreferences.Editor.class }, (proxy, method, args) -> {
+                        switch (method.getName()) {
+                            case "putString": changes.put((String) args[0], (String) args[1]); return proxy;
+                            case "remove": changes.put((String) args[0], null); return proxy;
+                            case "apply":
+                                if (failApply) throw new IllegalStateException("Synthetic apply failure");
+                                for (Map.Entry<String, String> entry : changes.entrySet()) {
+                                    if (entry.getValue() == null) values.remove(entry.getKey());
+                                    else values.put(entry.getKey(), entry.getValue());
+                                }
+                                return null;
+                            default: throw new UnsupportedOperationException(method.getName());
+                        }
+                    });
+        }
     }
 }

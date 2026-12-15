@@ -1,7 +1,6 @@
 package com.oasisfeng.nevo.decorators.wechat;
 
 import android.text.SpannableStringBuilder;
-import android.text.TextUtils;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -34,24 +33,30 @@ public class EmojiTranslator {
 	}
 
 	private static CharSequence translate(final CharSequence text, final boolean preserveMediaMarkers) {
-		int bracket_end = TextUtils.indexOf(text, ']');
-		if (bracket_end == -1) return text;
-		int bracket_start = TextUtils.lastIndexOf(text, '[', bracket_end - 2);	// At least 1 char between brackets
-		if (bracket_start == -1) return text;
+		if (text == null) return null;
+		final int length = text.length();
+		if (length < 3) return text;
 
 		SpannableStringBuilder builder = null;
 		int offset = 0;
-		while (bracket_start >= 0 && bracket_end >= 0) {
-			final String marker = text.subSequence(bracket_start + 1, bracket_end).toString();
-			final char first_char = marker.charAt(0);
-			final String emoji = (first_char >= 'A' && first_char <= 'Z' ? ENGLISH_MAP : CHINESE_MAP).get(marker);
-			if (emoji != null && !(preserveMediaMarkers && isMediaMarker(marker))) {
-				if (builder == null) builder = new SpannableStringBuilder(text);
-				builder.replace(bracket_start + offset, bracket_end + 1 + offset, emoji);
-				offset += emoji.length() - marker.length() - 2;
+		int start = -1;
+		for (int i = 0; i < length; i++) {
+			final char c = text.charAt(i);
+			if (c == '[') {
+				start = i;
+			} else if (c == ']' && start >= 0) {
+				if (i - start > 1) { // At least 1 char between brackets
+					final String marker = text.subSequence(start + 1, i).toString();
+					final char first_char = marker.charAt(0);
+					final String emoji = (first_char >= 'A' && first_char <= 'Z' ? ENGLISH_MAP : CHINESE_MAP).get(marker);
+					if (emoji != null && !(preserveMediaMarkers && isMediaMarker(marker))) {
+						if (builder == null) builder = new SpannableStringBuilder(text);
+						builder.replace(start + offset, i + 1 + offset, emoji);
+						offset += emoji.length() - marker.length() - 2;
+					}
+				}
+				start = -1;
 			}
-			bracket_end = TextUtils.indexOf(text, ']', bracket_end + 3);		// "]...[X..."
-			bracket_start = TextUtils.lastIndexOf(text, '[', bracket_end - 2);
 		}
 		return builder != null ? builder : text;
 	}

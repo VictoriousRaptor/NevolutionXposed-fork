@@ -6,13 +6,10 @@ import android.app.Notification.Action;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
-import android.service.notification.NotificationListenerService;
 import android.util.Log;
 
 import androidx.annotation.Keep;
 
-import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -41,21 +38,11 @@ public abstract class NevoDecoratorService {
 		appContext = application != null ? application : context;
 	}
 
-	protected static PackageManager getPackageManager() {
-		return getAppContext().getPackageManager();
-	}
-
 
 	/**
 	 * 在应用进程中执行的通知预处理，某些功能（NotificationChannel等）在此实现。
 	 */
 	public static class LocalDecorator {
-		private static volatile NotificationManager mNM;
-
-		public static void setNM(NotificationManager nm) {
-			mNM = nm;
-		}
-
 		// M2: 按通知条数计费，避免每个会话都保留 MAX_NUM_ARCHIVED 条而总量失控
 		private static final int MAX_CACHED_NOTIFICATIONS = 120;
 		private static final NotificationArchive<Integer, Notification> cache =
@@ -112,14 +99,6 @@ public abstract class NevoDecoratorService {
 			XposedHelpers.setObjectField(n, "mChannelId", channelId);
 		}
 	
-		public static void setGroup(Notification n, String groupKey) {
-			XposedHelpers.setObjectField(n, "mGroupKey", groupKey);
-		}
-	
-		public static void setGroupAlertBehavior(Notification n, int behavior) {
-			XposedHelpers.setIntField(n, "mGroupAlertBehavior", behavior);
-		}
-	
 		public static void setSortKey(Notification n, String sortKey) {
 			XposedHelpers.setObjectField(n, "mSortKey", sortKey);
 		}
@@ -151,38 +130,6 @@ public abstract class NevoDecoratorService {
 	
 		@Keep public Decorating apply(NotificationManager nm, String tag, int id, Notification n) {
 			return Decorating.Unprocessed;
-		}
-	
-		protected final void cancelNotification(int id) {
-			if (BuildConfig.DEBUG) Log.d(TAG, "cancelNotification " + mNM + " " + id);
-			if (mNM != null) mNM.cancel(null, id);
-		}
-	
-		protected final void recastNotification(final int id, final Notification n) {
-			if (BuildConfig.DEBUG) Log.d(TAG, "recastNotification " + mNM + " " + n.extras.getCharSequence(Notification.EXTRA_TITLE));
-			if (mNM != null) mNM.notify(null, id, n);
-		}
-	}
-
-	/**
-	 * SystemUI listener access retained for in-process diagnostics.
-	 */
-	public static class SystemUIDecorator {
-		// Retained for in-process diagnostics and manual notification cancellation.
-		private static volatile WeakReference<NotificationListenerService> mNLS = new WeakReference<>(null);
-
-		public static void setNLS(NotificationListenerService nls) {
-			mNLS = new WeakReference<>(nls);
-		}
-
-		public static NotificationListenerService getNLS() {
-			return mNLS.get();
-		}
-	
-		protected final void cancelNotification(String key) {
-			if (BuildConfig.DEBUG) Log.d(TAG, "cancelNotification " + key);
-			final NotificationListenerService listener = getNLS();
-			if (listener != null) listener.cancelNotification(key);
 		}
 	}
 

@@ -5,7 +5,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.content.SharedPreferences;
+
+import java.lang.reflect.Proxy;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -194,5 +198,114 @@ public class RemotePreferenceStoreTest {
 		assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(Collections.emptyMap(), stored).get(RemotePreferenceStore.KEY_MARKDOWN));
 		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(
 				Collections.singletonMap(RemotePreferenceStore.KEY_MARKDOWN, false), stored).get(RemotePreferenceStore.KEY_MARKDOWN));
+	}
+
+	@Test public void freshInstallPreservesExistingRemoteTrueChoicesOnFirstSync() {
+		FakePreferences local = new FakePreferences();
+		FakePreferences remote = new FakePreferences();
+		remote.values.put(RemotePreferenceStore.SCHEMA_VERSION_KEY, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
+		remote.values.put(RemotePreferenceStore.KEY_IMAGE_PREVIEW, true);
+		remote.values.put(RemotePreferenceStore.KEY_IMAGE_PREVIEW_LARGE, true);
+		remote.values.put(RemotePreferenceStore.KEY_MARKDOWN, true);
+		remote.values.put(RemotePreferenceStore.KEY_PRESERVE_EMOJI, true);
+		remote.values.put(RemotePreferenceStore.KEY_CLAWBOT_FORWARD, true);
+
+		RemotePreferenceStore.initializeLocalDefaults(local.preferences());
+		assertTrue(local.values.isEmpty());
+
+		RemotePreferenceStore.synchronize(local.preferences(), remote.preferences());
+		assertEquals(Boolean.TRUE, local.values.get(RemotePreferenceStore.KEY_IMAGE_PREVIEW));
+		assertEquals(Boolean.TRUE, local.values.get(RemotePreferenceStore.KEY_IMAGE_PREVIEW_LARGE));
+		assertEquals(Boolean.TRUE, local.values.get(RemotePreferenceStore.KEY_MARKDOWN));
+		assertEquals(Boolean.TRUE, local.values.get(RemotePreferenceStore.KEY_PRESERVE_EMOJI));
+		assertEquals(Boolean.TRUE, local.values.get(RemotePreferenceStore.KEY_CLAWBOT_FORWARD));
+		assertEquals(Boolean.TRUE, remote.values.get(RemotePreferenceStore.KEY_MARKDOWN));
+		assertEquals(RemotePreferenceStore.CURRENT_SCHEMA_VERSION, local.values.get(RemotePreferenceStore.SCHEMA_VERSION_KEY));
+	}
+
+	@Test public void freshInstallDoesNotBlockLegacyRemoteSchemaMigration() {
+		FakePreferences local = new FakePreferences();
+		FakePreferences remote = new FakePreferences();
+		remote.values.put(RemotePreferenceStore.SCHEMA_VERSION_KEY, 4);
+		remote.values.put(RemotePreferenceStore.KEY_IMAGE_PREVIEW, true);
+		remote.values.put(RemotePreferenceStore.KEY_MARKDOWN, true);
+
+		RemotePreferenceStore.initializeLocalDefaults(local.preferences());
+		assertFalse(local.values.containsKey(RemotePreferenceStore.SCHEMA_VERSION_KEY));
+
+		RemotePreferenceStore.synchronize(local.preferences(), remote.preferences());
+		assertEquals(Boolean.TRUE, local.values.get(RemotePreferenceStore.KEY_IMAGE_PREVIEW));
+		assertEquals(Boolean.FALSE, local.values.get(RemotePreferenceStore.KEY_MARKDOWN));
+		assertEquals(Boolean.FALSE, remote.values.get(RemotePreferenceStore.KEY_MARKDOWN));
+		assertEquals(Boolean.FALSE, remote.values.get(RemotePreferenceStore.KEY_PRESERVE_EMOJI));
+		assertEquals(RemotePreferenceStore.CURRENT_SCHEMA_VERSION, remote.values.get(RemotePreferenceStore.SCHEMA_VERSION_KEY));
+	}
+
+	@Test public void legacyLocalInstallStillMigratesAndPurgesObsoleteKeys() {
+		FakePreferences local = new FakePreferences();
+		local.values.put(RemotePreferenceStore.KEY_ENABLED, false);
+		local.values.put("MIUIDecorator.enabled", true);
+
+		RemotePreferenceStore.initializeLocalDefaults(local.preferences());
+		assertEquals(Boolean.FALSE, local.values.get(RemotePreferenceStore.KEY_ENABLED));
+		assertEquals(Boolean.FALSE, local.values.get(RemotePreferenceStore.KEY_IMAGE_PREVIEW));
+		assertFalse(local.values.containsKey("MIUIDecorator.enabled"));
+		assertEquals(RemotePreferenceStore.CURRENT_SCHEMA_VERSION, local.values.get(RemotePreferenceStore.SCHEMA_VERSION_KEY));
+	}
+
+	private static final class FakePreferences {
+		final Map<String, Object> values = new HashMap<>();
+
+		SharedPreferences preferences() {
+			return (SharedPreferences) Proxy.newProxyInstance(getClass().getClassLoader(),
+					new Class<?>[] { SharedPreferences.class }, (proxy, method, args) -> {
+						switch (method.getName()) {
+							case "contains": return values.containsKey(args[0]);
+							case "getBoolean": {
+								Object v = values.get(args[0]);
+								return v instanceof Boolean ? v : args[1];
+							}
+							case "getInt": {
+								Object v = values.get(args[0]);
+								return v instanceof Integer ? v : args[1];
+							}
+							case "getString": {
+								Object v = values.get(args[0]);
+								if (v == null) return args[1];
+								if (v instanceof String) return v;
+								throw new ClassCastException(v.getClass().getName());
+							}
+							case "getAll": return new HashMap<>(values);
+							case "edit": return editor();
+							default: throw new UnsupportedOperationException(method.getName());
+						}
+					});
+		}
+
+		SharedPreferences.Editor editor() {
+			Map<String, Object> changes = new HashMap<>();
+			return (SharedPreferences.Editor) Proxy.newProxyInstance(getClass().getClassLoader(),
+					new Class<?>[] { SharedPreferences.Editor.class }, (proxy, method, args) -> {
+						switch (method.getName()) {
+							case "putBoolean":
+							case "putInt":
+							case "putString":
+								changes.put((String) args[0], args[1]);
+								return proxy;
+							case "remove":
+								changes.put((String) args[0], REMOVED);
+								return proxy;
+							case "apply":
+								for (Map.Entry<String, Object> entry : changes.entrySet()) {
+									if (entry.getValue() == REMOVED) values.remove(entry.getKey());
+									else values.put(entry.getKey(), entry.getValue());
+								}
+								return null;
+							default: throw new UnsupportedOperationException(method.getName());
+						}
+					});
+		}
+
+		private static final Object REMOVED = new Object();
 	}
 }

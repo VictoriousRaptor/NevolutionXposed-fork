@@ -26,6 +26,7 @@ final class InlineMarkdown {
 
     static Result parse(String source) {
         if (source.length() > MAX_LENGTH) return unchanged(source, true);
+        if (!hasMarkdownDelimiter(source)) return unchanged(source, false);
         InlineMarkdown parser = new InlineMarkdown(source);
         try {
             parser.append(0, source.length(), 0);
@@ -34,6 +35,14 @@ final class InlineMarkdown {
         } catch (LimitReached limit) {
             return unchanged(source, true);
         }
+    }
+
+    private static boolean hasMarkdownDelimiter(String source) {
+        for (int i = 0, length = source.length(); i < length; i++) {
+            char c = source.charAt(i);
+            if (c == '*' || c == '~' || c == '`' || c == '#') return true;
+        }
+        return false;
     }
 
     private static Result unchanged(String source, boolean limited) {

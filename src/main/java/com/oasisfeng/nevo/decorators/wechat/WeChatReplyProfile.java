@@ -49,52 +49,53 @@ public final class WeChatReplyProfile {
 	public static final String USERNAME_EXTRA = "key_username";
 
 	private static final String RECEIVER_CLASS = "com.tencent.mm.plugin.auto.service.MMAutoMessageReplyReceiver";
+	private static final String[] RECEIVER_CANDIDATES = { RECEIVER_CLASS };
 
 	/** Device APK-verified WeChat 8.0.79/3182; do not borrow another build's layout. */
 	private static final WeChatReplyProfile RELEASE_8_0_79_3182 = new WeChatReplyProfile(
-			"wechat-8.0.79/3182", new String[] { RECEIVER_CLASS }, new String[] { "z2.s1" },
+			"wechat-8.0.79/3182", RECEIVER_CANDIDATES, new String[] { "z2.s1" },
 			new String[] { "lt1.a" }, new String[] { "c", "d", "b" });
 	private static final WeChatReplyProfile RELEASE_8_0_79_3183 =
 			RELEASE_8_0_79_3182.withLabel("wechat-8.0.79/3183");
 	private static final WeChatReplyProfile RELEASE_8_0_80_3220 = new WeChatReplyProfile(
-			"wechat-8.0.80/3220", new String[] { RECEIVER_CLASS }, new String[] { "z2.s1" },
+			"wechat-8.0.80/3220", RECEIVER_CANDIDATES, new String[] { "z2.s1" },
 			new String[] { "ys1.a" }, new String[] { "c", "d", "b" });
 	private static final WeChatReplyProfile RELEASE_8_0_80_3200 = new WeChatReplyProfile(
-			"wechat-8.0.80/3200", new String[] { RECEIVER_CLASS }, new String[] { "a3.s1" },
+			"wechat-8.0.80/3200", RECEIVER_CANDIDATES, new String[] { "a3.s1" },
 			new String[] { "bu1.a" }, new String[] { "c", "d", "b" });
 	private static final WeChatReplyProfile RELEASE_8_0_80_3202 =
 			RELEASE_8_0_80_3200.withLabel("wechat-8.0.80/3202");
 	private static final WeChatReplyProfile RELEASE_8_0_79_3200 = new WeChatReplyProfile(
-			"wechat-8.0.79/3200", new String[] { RECEIVER_CLASS }, new String[] { "z2.s1" },
+			"wechat-8.0.79/3200", RECEIVER_CANDIDATES, new String[] { "z2.s1" },
 			new String[] { "os1.a" }, new String[] { "c", "d", "b" });
 
 	/** Device APK-verified 8.0.77/3141; distinct from the supplied 3160 build. */
 	private static final WeChatReplyProfile RELEASE_8_0_77_3141 = new WeChatReplyProfile(
-			"wechat-8.0.77/3141", new String[] { RECEIVER_CLASS }, new String[] { "z2.s1" },
+			"wechat-8.0.77/3141", RECEIVER_CANDIDATES, new String[] { "z2.s1" },
 			new String[] { "bs1.a" }, new String[] { "e", "g", "c" });
 
 	/** APK-verified WeChat 8.0.77/3160: config, car mode, Android Auto package gates. */
 	private static final WeChatReplyProfile RELEASE_8_0_77 = new WeChatReplyProfile(
 			"wechat-8.0.77",
-			new String[] { RECEIVER_CLASS },
+			RECEIVER_CANDIDATES,
 			new String[] { "z2.s1" },
 			new String[] { "lq1.a" },
 			new String[] { "e", "h", "c" });
 
 	private static final WeChatReplyProfile RELEASE_8_0_78 = new WeChatReplyProfile(
 			"wechat-8.0.78",
-			new String[] { RECEIVER_CLASS },
+			RECEIVER_CANDIDATES,
 			new String[] { "z2.s1" },
 			new String[] { "bs1.a" },
 			new String[] { "c", "g", "b" });
 
 	private static final WeChatReplyProfile RELEASE_8_0_72_3100 = new WeChatReplyProfile(
-			"wechat-8.0.72/3100", new String[] { RECEIVER_CLASS }, new String[] { "z2.s1" },
+			"wechat-8.0.72/3100", RECEIVER_CANDIDATES, new String[] { "z2.s1" },
 			new String[] { "dm1.a" }, new String[] { "f", "h", "c" });
 
 	private static final WeChatReplyProfile RELEASE_8_0_72 = new WeChatReplyProfile(
 			"wechat-8.0.72",
-			new String[] { RECEIVER_CLASS },
+			RECEIVER_CANDIDATES,
 			new String[] { "z2.s1" },
 			new String[] { "dn1.a" },
 			new String[] { "f", "h", "c" });
@@ -102,26 +103,31 @@ public final class WeChatReplyProfile {
 	/** Mapping kept for WeChat 8.0.76 and older builds with the same layout. */
 	private static final WeChatReplyProfile LEGACY = new WeChatReplyProfile(
 			"wechat-legacy",
-			new String[] { RECEIVER_CLASS },
+			RECEIVER_CANDIDATES,
 			new String[] { "z2.s1", "com.tencent.mm.sdk.platformtools.RemoteInputHelper" },
 			new String[] { "rn1.a", "com.tencent.mm.booter.auto.AutoLogic" },
 			new String[] { "f", "g", "c" });
 
+	/** Only APK-verified profiles participate in exact lookup and same-name experimental matching. */
+	private static final List<WeChatProfileSelector.Candidate<WeChatReplyProfile>> CANDIDATES =
+			Collections.unmodifiableList(Arrays.asList(
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3220.label, "8.0.80", 3220L, RELEASE_8_0_80_3220),
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3200.label, "8.0.80", 3200L, RELEASE_8_0_80_3200),
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3202.label, "8.0.80", 3202L,
+							RELEASE_8_0_80_3202, RELEASE_8_0_80_3200.label),
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_79_3182.label, "8.0.79", 3182L, RELEASE_8_0_79_3182),
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_79_3183.label, "8.0.79", 3183L,
+							RELEASE_8_0_79_3183, RELEASE_8_0_79_3182.label),
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_79_3200.label, "8.0.79", 3200L, RELEASE_8_0_79_3200),
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_77_3141.label, "8.0.77", 3141L, RELEASE_8_0_77_3141),
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_77.label, "8.0.77", 3160L, RELEASE_8_0_77),
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_78.label, "8.0.78", 3180L, RELEASE_8_0_78),
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_72_3100.label, "8.0.72", 3100L, RELEASE_8_0_72_3100),
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_72.label, "8.0.72", 3085L, RELEASE_8_0_72)));
+
 	/** Only APK-verified profiles participate in same-name experimental matching. */
 	public static List<WeChatProfileSelector.Candidate<WeChatReplyProfile>> candidates() {
-		return Arrays.asList(
-				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3220.label, "8.0.80", 3220L, RELEASE_8_0_80_3220),
-				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3200.label, "8.0.80", 3200L, RELEASE_8_0_80_3200),
-				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3202.label, "8.0.80", 3202L,
-						RELEASE_8_0_80_3202, RELEASE_8_0_80_3200.label),
-				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_79_3182.label, "8.0.79", 3182L, RELEASE_8_0_79_3182),
-				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_79_3183.label, "8.0.79", 3183L,
-						RELEASE_8_0_79_3183, RELEASE_8_0_79_3182.label),
-				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_79_3200.label, "8.0.79", 3200L, RELEASE_8_0_79_3200),
-				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_77_3141.label, "8.0.77", 3141L, RELEASE_8_0_77_3141),
-				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_77.label, "8.0.77", 3160L, RELEASE_8_0_77),
-				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_78.label, "8.0.78", 3180L, RELEASE_8_0_78),
-				new WeChatProfileSelector.Candidate<>(RELEASE_8_0_72.label, "8.0.72", 3085L, RELEASE_8_0_72));
+		return CANDIDATES;
 	}
 
 	public final String label;
@@ -144,20 +150,11 @@ public final class WeChatReplyProfile {
 	}
 
 	public static WeChatReplyProfile forPackage(String versionName, long versionCode) {
-		if ("8.0.80".equals(versionName) && versionCode == 3220L) return RELEASE_8_0_80_3220;
-		if ("8.0.80".equals(versionName) && versionCode == 3202L) return RELEASE_8_0_80_3202;
-		if ("8.0.80".equals(versionName)) return versionCode == 3200L ? RELEASE_8_0_80_3200 : LEGACY;
-		if ("8.0.79".equals(versionName) && versionCode == 3182L) return RELEASE_8_0_79_3182;
-		if ("8.0.79".equals(versionName) && versionCode == 3183L) return RELEASE_8_0_79_3183;
-		if ("8.0.79".equals(versionName) && versionCode == 3200L) return RELEASE_8_0_79_3200;
-		if ("8.0.79".equals(versionName) || versionCode == 3182L || versionCode == 3183L || versionCode == 3200L || versionCode == 3220L) return LEGACY;
-		if ("8.0.77".equals(versionName) && versionCode == 3141L) return RELEASE_8_0_77_3141;
-		if ("8.0.77".equals(versionName) && versionCode == 3160L) return RELEASE_8_0_77;
-		// Other 8.0.77 builds must not reuse a different build's obfuscated layout.
-		if ("8.0.77".equals(versionName)) return LEGACY;
-		if ("8.0.78".equals(versionName) || versionCode == 3180L) return RELEASE_8_0_78;
-		if ("8.0.72".equals(versionName) && versionCode == 3100L) return RELEASE_8_0_72_3100;
-		if ("8.0.72".equals(versionName) || versionCode == 3085L) return RELEASE_8_0_72;
+		for (WeChatProfileSelector.Candidate<WeChatReplyProfile> candidate : CANDIDATES) {
+			if (candidate.versionName.equals(versionName) && candidate.verifiedCode == versionCode) {
+				return candidate.profile;
+			}
+		}
 		return LEGACY;
 	}
 

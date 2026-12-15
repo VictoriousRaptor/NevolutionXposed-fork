@@ -445,7 +445,7 @@ public final class MessageIdentityInstrumentation extends Instrumentation {
     private void rawMediaInBotHistory() {
         Conversation c = new Conversation(1);
         c.title = "服务号";
-        c.setType(Conversation.TYPE_BOT_MESSAGE);
+        c.setType(Conversation.TYPE_BOT);
         Notification a = notification("A", 100);
         a.extras.putCharSequence(Notification.EXTRA_TITLE, "服务号");
         a = normalized(c, a);
@@ -715,7 +715,7 @@ public final class MessageIdentityInstrumentation extends Instrumentation {
         Conversation stale = classified(pending, notification("old request", 100));
         Conversation fresh = classified(pending, notification("new request", 200));
         stale.onTalkerResolved.accept("old@chatroom");
-        check(pending.getConversation(1).knownKey() == null, "older generation callback accepted");
+        check(pending.getConversation(1).key == null, "older generation callback accepted");
         fresh.onTalkerResolved.accept("alice");
         check(classified(pending, notification("new", 300)).getType() == Conversation.TYPE_DIRECT_MESSAGE, "latest callback rejected");
     }

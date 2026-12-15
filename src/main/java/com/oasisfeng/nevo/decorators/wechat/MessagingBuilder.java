@@ -20,14 +20,14 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import com.oasisfeng.nevo.decorators.wechat.ConversationManager.Conversation;
-import com.oasisfeng.nevo.xposed.MainHook;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.Set;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -61,7 +61,6 @@ class MessagingBuilder {
 	private static final String SCHEME_ID = "id";
 	private static final String EXTRA_REPLY_ACTION = "pending_intent";
 	private static final String EXTRA_RESULT_KEY = "result_key";
-	private static final String EXTRA_REPLY_PREFIX = "reply_prefix";
 	private static final String DEFAULT_AUTO_REPLY_RESULT_KEY = WeChatReplyProfile.RESULT_KEY;
 
 	private static void logReply(final String stage, final String detail) {
@@ -74,16 +73,22 @@ class MessagingBuilder {
 	/** Reply availability never decides whether the conversation transcript can be rebuilt. */
 	@Nullable MessagingStyle buildConversation(final Conversation conversation, final int id,
 			final Notification n, final List<Notification> archive) {
-		configureReplyAction(conversation, id, n);
-		final MessagingStyle messaging = new MessagingStyle(mUserSelf);
+		return buildConversation(conversation, id, n, archive, new CarExtender(n).getUnreadConversation());
+	}
+
+	/** Reply availability never decides whether the conversation transcript can be rebuilt. */
+	@Nullable MessagingStyle buildConversation(final Conversation conversation, final int id,
+			final Notification n, final List<Notification> archive, @Nullable final CarExtender.UnreadConversation car) {
+		configureReplyAction(conversation, id, n, car);
+		final MessagingStyle messaging = new MessagingStyle(selfUser());
 		for (Message message : NotificationMessages.rebuild(conversation, n, archive))
 			messaging.addMessage(message);
 		return messaging;
 	}
 
-	private void configureReplyAction(final Conversation conversation, final int id, final Notification n) {
-		if (!WeChatMessage.isChat(n.tickerText)) return;
-		final CarExtender.UnreadConversation car = new CarExtender(n).getUnreadConversation();
+	private void configureReplyAction(final Conversation conversation, final int id, final Notification n,
+			@Nullable final CarExtender.UnreadConversation car) {
+		if (!NotificationMessages.isChat(n.tickerText)) return;
 		if (car != null && n.when <= 0 && car.getLatestTimestamp() > 0) n.when = car.getLatestTimestamp();
 		final PendingIntent nativeReply = car == null ? null : car.getReplyPendingIntent();
 		if (nativeReply != null && conversation.key == null) {
@@ -176,7 +181,7 @@ class MessagingBuilder {
 
 	private final BroadcastReceiver mReplyReceiver = new BroadcastReceiver() { @Override public void onReceive(final Context context, final Intent proxy_intent) {
 		final PendingIntent reply_action = proxy_intent.getParcelableExtra(EXTRA_REPLY_ACTION);
-		final String result_key = proxy_intent.getStringExtra(EXTRA_RESULT_KEY), reply_prefix = proxy_intent.getStringExtra(EXTRA_REPLY_PREFIX);
+		final String result_key = proxy_intent.getStringExtra(EXTRA_RESULT_KEY);
 		final Uri data = proxy_intent.getData(); final Bundle results = RemoteInput.getResultsFromIntent(proxy_intent);
 		if (data == null || reply_action == null || result_key == null || results == null) {
 			logReply("native_drop", "reason=missing_metadata");
@@ -187,27 +192,22 @@ class MessagingBuilder {
 			logReply("native_drop", "reason=missing_input resultKey=" + result_key + " availableKeys=" + results.keySet());
 			return;
 		}
+		final String part = data.getSchemeSpecificPart();
 		final int id;
-		try { id = Integer.parseInt(data.getSchemeSpecificPart()); }
+		try { id = Integer.parseInt(part); }
 		catch (NumberFormatException invalid) { logReply("native_drop", "reason=invalid_id"); return; }
-		logReply("native_receiver", "notificationId=" + data.getSchemeSpecificPart() + " resultKey=" + result_key + " inputLength=" + input.length());
+		logReply("native_receiver", "notificationId=" + part + " resultKey=" + result_key + " inputLength=" + input.length());
 		// M3: 防止无限循环 — 使用 id:text 作为 key，避免 hashCode 碰撞
-		final String replyKey = data.getSchemeSpecificPart() + ":" + input.toString();
+		final String replyKey = part + ":" + input.toString();
 		if (mPendingReplies.contains(replyKey)) { logReply("native_drop", "reason=duplicate_input notificationId=" + id); return; }
 		mPendingReplies.add(replyKey);
-		final CharSequence text;
-		if (reply_prefix != null) {
-			text = reply_prefix + input;
-			results.putCharSequence(result_key, text);
-		} else text = input;
-		final String part = data.getSchemeSpecificPart();
 		final ReplyTarget replyTarget = mController.replyTarget(id);
 		submitBeforeReply(id, replyTarget);
 		boolean dispatched = false;
 		try {
 			final Intent input_data = addTargetPackageAndWakeUp(reply_action);
 			RemoteInput.addResultsToIntent(new RemoteInput[]{ new RemoteInput.Builder(result_key).build() }, input_data, results);
-			logReply("native_remote_input_attached", "resultKey=" + result_key + " inputLength=" + text.length());
+			logReply("native_remote_input_attached", "resultKey=" + result_key + " inputLength=" + input.length());
 
 			reply_action.send(mContext, 0, input_data, (pendingIntent, intent, _result_code, _result_data, _result_extras) -> {
 				logReply("native_pending_intent_callback", "notificationId=" + part + " resultCode=" + _result_code);
@@ -216,13 +216,11 @@ class MessagingBuilder {
 		} catch (final PendingIntent.CanceledException e) {
 			logReply("native_dispatch_failed", "reason=pending_intent_cancelled notificationId=" + id);
 			Log.w(TAG, "NX_REPLY stage=native_dispatch_failed reason=pending_intent_cancelled notificationId=" + part, e);
-			abortBroadcast();
 		} catch (final RuntimeException e) {
 			logReply("native_dispatch_failed", "type=" + e.getClass().getSimpleName() + " notificationId=" + id);
 			Log.w(TAG, "NX_REPLY stage=native_dispatch_failed reason=runtime notificationId=" + part, e);
-			abortBroadcast();
 		} finally {
-			finishReply(id, replyTarget, dispatched ? text : null);
+			finishReply(id, replyTarget, dispatched ? input : null);
 			// 延迟清除防循环标志
 			mMainHandler.post(() -> mPendingReplies.remove(replyKey));
 		}
@@ -267,7 +265,8 @@ class MessagingBuilder {
 	MessagingBuilder(final Context context, final Controller controller) {
 		mContext = context;
 		mController = controller;
-		mUserSelf = new Person.Builder().setName("我").setIcon(loadSelfIcon(context)).build();
+		mUserSelf = new Person.Builder().setName("我").setIcon(sCachedSelfIcon).build();
+		loadSelfIconAsync(context);
 
 		{
 			final IntentFilter filter = new IntentFilter(ACTION_REPLY); filter.addDataScheme(SCHEME_ID);
@@ -280,8 +279,36 @@ class MessagingBuilder {
 
 	}
 
+	private Person selfUser() {
+		IconCompat cached = sCachedSelfIcon;
+		Person current = mUserSelf;
+		if (cached != null && current.getIcon() == null) {
+			current = new Person.Builder().setName("我").setIcon(cached).build();
+			mUserSelf = current;
+		}
+		return current;
+	}
+
 	// M5: 头像缓存（进程内只解析一次；像素可复用，无需定时刷新）
 	private static volatile IconCompat sCachedSelfIcon = null;
+	private static final AtomicBoolean sSelfIconLoading = new AtomicBoolean();
+
+	private static void loadSelfIconAsync(final Context context) {
+		if (sCachedSelfIcon != null || context == null
+				|| !WeChatDecorator.WECHAT_PACKAGE.equals(context.getPackageName())
+				|| !sSelfIconLoading.compareAndSet(false, true)) return;
+		final Context appContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+		final Thread loader = new Thread(() -> {
+			try {
+				IconCompat icon = loadSelfIcon(appContext);
+				if (icon != null) sCachedSelfIcon = icon;
+			} finally {
+				if (sCachedSelfIcon == null) sSelfIconLoading.set(false);
+			}
+		}, "nevo-self-icon");
+		loader.setDaemon(true);
+		loader.start();
+	}
 
 	/**
 	 * 动态加载自己的微信头像
@@ -343,14 +370,18 @@ class MessagingBuilder {
 			sCachedSelfIcon = icon;
 			return icon;
 		} catch (Exception e) {
-			Log.w(TAG, "loadSelfIcon failed: " + e.getMessage());
+			Log.w(TAG, "loadSelfIcon failed: " + e.getClass().getSimpleName());
 			return null;
 		}
 	}
 
+	static boolean canUseSyntheticReply(CharSequence ticker, boolean hasTarget, boolean receiverVerified) {
+		return NotificationMessages.isChat(ticker) && hasTarget && receiverVerified;
+	}
+
 	@Nullable Action buildSyntheticReplyAction(final Conversation conversation, final int id, final Notification n,
 			final boolean receiverVerified) {
-		if (!WeChatMessage.canUseSyntheticReply(n.tickerText, n.contentIntent != null && !TextUtils.isEmpty(conversation.key),
+		if (!canUseSyntheticReply(n.tickerText, n.contentIntent != null && !TextUtils.isEmpty(conversation.key),
 				receiverVerified)) {
 			logReply("action_synthetic_skipped", "notificationId=" + id + " reason=unverified_dispatch_target");
 			return null;
@@ -376,7 +407,7 @@ class MessagingBuilder {
 
 	private static boolean isSyntheticReplyAvailable() {
 		try {
-			return MainHook.isSyntheticReplyAvailable();
+			return WeChatReplyRuntime.isSyntheticReplyAvailable();
 		} catch (final NoClassDefFoundError unavailable) {
 			// Ordinary module/test processes do not have the compile-only Xposed API.
 			// They can rebuild messages and forward native replies, but cannot dispatch synthetic ones.
@@ -432,7 +463,7 @@ class MessagingBuilder {
 	}};
 
 	boolean dispatchSyntheticReply(Context context, Intent intent) {
-		return MainHook.invokeMMAutoReply(context, intent);
+		return WeChatReplyRuntime.invokeMMAutoReply(context, intent);
 	}
 
 	// M4: 跟踪注册状态，防止重复注销或泄漏
@@ -451,6 +482,6 @@ class MessagingBuilder {
 	private final Context mContext;
 	private static final String REPLY_LABEL = "回复";
 	private final Controller mController;
-	private final Person mUserSelf;
+	private volatile Person mUserSelf;
 	private static final String TAG = WeChatDecorator.TAG;
 }

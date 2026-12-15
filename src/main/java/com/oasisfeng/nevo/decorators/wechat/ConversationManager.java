@@ -36,20 +36,18 @@ class ConversationManager {
 		static final int TYPE_UNKNOWN = 0;
 		static final int TYPE_DIRECT_MESSAGE = 1;
 		static final int TYPE_GROUP_CHAT = 2;
-		static final int TYPE_BOT_MESSAGE = 3;
+		static final int TYPE_BOT = 3;
 		static final int TYPE_DM_RECALL = 4;
 		static final int TYPE_GC_RECALL = 5;
-		@IntDef({ TYPE_UNKNOWN, TYPE_DIRECT_MESSAGE, TYPE_GROUP_CHAT, TYPE_BOT_MESSAGE, TYPE_DM_RECALL, TYPE_GC_RECALL }) @Retention(RetentionPolicy.SOURCE) @interface ConversationType {}
+		@IntDef({ TYPE_UNKNOWN, TYPE_DIRECT_MESSAGE, TYPE_GROUP_CHAT, TYPE_BOT, TYPE_DM_RECALL, TYPE_GC_RECALL }) @Retention(RetentionPolicy.SOURCE) @interface ConversationType {}
 
 		private static final String SCHEME_ORIGINAL_NAME = "ON:";
 
 		final int id;
 		@Nullable volatile String key;
-		@Nullable volatile String resolvedKey;
-		ConversationTypePolicy.Decision typeEvidence;
+		ConversationClassification.Decision typeEvidence;
 		long resolutionGeneration;
 		java.util.function.Consumer<String> onTalkerResolved = ignored -> {};
-		String knownKey() { return resolvedKey != null ? resolvedKey : key; }
 		CharSequence title;
 		IconCompat icon;
 		ConversationRound round = new ConversationRound();
@@ -109,24 +107,19 @@ class ConversationManager {
 		for (Conversation conversation : mConversations.values()) conversation.presentation.cancelAll();
 	}
 
-	synchronized @Nullable String knownKeyForId(final int id) {
-		Conversation conversation = mConversations.get(id);
-		return conversation == null ? null : conversation.knownKey();
-	}
-
 	synchronized List<Integer> idsForTalker(final String talker) {
 		List<Integer> ids = new ArrayList<>();
 		if (talker == null || talker.isEmpty()) return ids;
 		for (Conversation conversation : mConversations.values())
-			if (talker.equals(conversation.knownKey())) ids.add(conversation.id);
+			if (talker.equals(conversation.key)) ids.add(conversation.id);
 		return ids;
 	}
 
 	synchronized boolean acceptTalker(Conversation expected, String key) {
 		if (key == null || key.trim().isEmpty() || mConversations.get(expected.id) != expected) return false;
-		String known = expected.knownKey();
+		String known = expected.key;
 		if (known != null && !known.equals(key)) return false;
-		expected.resolvedKey = key;
+		expected.key = key;
 		return true;
 	}
 
@@ -141,14 +134,14 @@ class ConversationManager {
 	}
 
 	private Conversation snapshot(Conversation cached, android.app.Notification notification, boolean resolveTalker) {
-		ConversationTypePolicy.Decision decision = ConversationClassification.resolve(cached, notification);
+		ConversationClassification.Decision decision = ConversationClassification.resolve(cached, notification);
 		if (cached.notificationPeerId == null) {
 			cached.notificationPeerId = notification.extras.getBoolean(NotificationMessages.STORED)
 					? notification.extras.getString(NotificationMessages.PEER_ID) : null;
 			if (cached.notificationPeerId == null) cached.notificationPeerId = "nevo:peer:" + java.util.UUID.randomUUID();
 		}
 		Conversation view = new Conversation(cached.id);
-		view.key = cached.knownKey();
+		view.key = cached.key;
 		view.title = cached.title;
 		view.icon = cached.icon;
 		view.round = cached.round;

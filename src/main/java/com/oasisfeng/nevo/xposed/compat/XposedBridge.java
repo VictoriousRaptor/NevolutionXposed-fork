@@ -8,6 +8,7 @@ import java.lang.reflect.Executable;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 
 import io.github.libxposed.api.XposedInterface;
@@ -37,14 +38,36 @@ public final class XposedBridge {
 		if (failure instanceof XposedFrameworkError) throw (XposedFrameworkError) failure;
 	}
 
+	public static XposedInterface.HookHandle hook(XposedInterface xposed, Executable target,
+			XposedInterface.Hooker hooker) {
+		return xposed.hook(target)
+				.setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+				.intercept(hooker);
+	}
+
+	public static void unhookAll(List<XposedInterface.HookHandle> handles) {
+		if (handles == null) return;
+		try {
+			for (int i = handles.size() - 1; i >= 0; i--) {
+				XposedInterface.HookHandle handle = handles.get(i);
+				if (handle == null) continue;
+				try {
+					handle.unhook();
+				} catch (Throwable failure) {
+					rethrowFrameworkError(failure);
+					Log.w(TAG, "stage=unhook_failed type=" + failure.getClass().getSimpleName());
+				}
+			}
+		} finally {
+			handles.clear();
+		}
+	}
+
 	public static XposedInterface.HookHandle hookMethod(Member member, XC_MethodHook callback) {
 		if (!(member instanceof Executable)) throw new IllegalArgumentException("Not executable: " + member);
 		Executable executable = (Executable) member;
 		XposedModule current = requireModule();
-		XposedInterface.HookHandle handle = current.hook(executable)
-				.setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-				.intercept(chain -> intercept(current, callback, chain));
-		return handle;
+		return hook(current, executable, chain -> intercept(current, callback, chain));
 	}
 
 	public static Set<XposedInterface.HookHandle> hookAllMethods(Class<?> clazz, String methodName, XC_MethodHook callback) {
@@ -82,6 +105,8 @@ public final class XposedBridge {
 		if (!param.shouldReturnEarly()) {
 			try {
 				param.setResultFromOriginal(chain.proceed(param.args));
+			} catch (XposedFrameworkError failure) {
+				throw failure;
 			} catch (Throwable originalFailure) {
 				param.setThrowableFromOriginal(originalFailure);
 			}

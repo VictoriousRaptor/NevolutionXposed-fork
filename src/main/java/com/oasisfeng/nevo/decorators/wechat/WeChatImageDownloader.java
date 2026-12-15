@@ -6,9 +6,11 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import com.oasisfeng.nevo.xposed.BuildConfig;
+import com.oasisfeng.nevo.xposed.compat.XposedBridge;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
@@ -99,8 +101,9 @@ final class WeChatImageDownloader {
 			databaseField = resolved.databaseField;
 
 			available = true;
-			log("large_ready", "profile=" + profile.label + " match=" + choice.kind.name().toLowerCase() + " revision=image-large-5 base_row_only=true");
+			log("large_ready", "profile=" + profile.label + " match=" + choice.kind.name().toLowerCase() + " base_row_only=true");
 		} catch (Throwable failure) {
+			XposedBridge.rethrowFrameworkError(failure);
 			available = false;
 			log("large_unavailable", "stage=" + stage + " type=" + failure.getClass().getSimpleName());
 		}
@@ -126,7 +129,7 @@ final class WeChatImageDownloader {
 				}
 				return selectBaseRow(rows, expectedTalker);
 			}
-		} catch (Throwable failure) {
+		} catch (ReflectiveOperationException | RuntimeException failure) {
 			log("large_query_failed", "type=" + failure.getClass().getSimpleName());
 			return null;
 		} finally {
@@ -137,23 +140,22 @@ final class WeChatImageDownloader {
 	private BaseRow readRow(Cursor cursor) {
 		try {
 			return new BaseRow(
-					cursor.getLong(cursor.getColumnIndexOrThrow("id")),
-					cursor.getLong(cursor.getColumnIndexOrThrow("msglocalid")),
-					cursor.getLong(cursor.getColumnIndexOrThrow("msgSvrId")),
-					string(cursor, "msgTalker"),
-					string(cursor, "bigImgPath"),
-					string(cursor, "hevcPath"),
-					string(cursor, "midImgPath"),
-					cursor.getLong(cursor.getColumnIndexOrThrow("offset")),
-					cursor.getLong(cursor.getColumnIndexOrThrow("totalLen")),
-					cursor.getLong(cursor.getColumnIndexOrThrow("reserved1")));
-		} catch (Exception failure) {
+					cursor.getLong(0),
+					cursor.getLong(1),
+					cursor.getLong(2),
+					string(cursor, 3),
+					string(cursor, 4),
+					string(cursor, 5),
+					string(cursor, 6),
+					cursor.getLong(7),
+					cursor.getLong(8),
+					cursor.getLong(9));
+		} catch (RuntimeException failure) {
 			return null;
 		}
 	}
 
-	private static String string(Cursor cursor, String column) {
-		int index = cursor.getColumnIndexOrThrow(column);
+	private static String string(Cursor cursor, int index) {
 		return cursor.isNull(index) ? "" : cursor.getString(index);
 	}
 
@@ -221,7 +223,7 @@ final class WeChatImageDownloader {
 			log("large_submitted", "request=" + requestToken + " return=" + submitResult
 					+ " localIdSource=" + (base.msgLocalId > 0 ? "row" : "event"));
 			return true;
-		} catch (Throwable failure) {
+		} catch (ReflectiveOperationException | RuntimeException failure) {
 			synchronized (tasks) { tasks.remove(base.msgSvrId, task); }
 			log("large_submit_failed", "request=" + requestToken + " type=" + failure.getClass().getSimpleName());
 			return false;
@@ -248,7 +250,7 @@ final class WeChatImageDownloader {
 		}
 	}
 
-	private int submit(BaseRow base, long msgLocalId) throws Exception {
+	private int submit(BaseRow base, long msgLocalId) throws ReflectiveOperationException {
 		Object service = downloadService();
 		if (service == null || !downloadServiceClass.isInstance(service))
 			throw new IllegalStateException("Image download service unavailable");
@@ -259,7 +261,7 @@ final class WeChatImageDownloader {
 		return ((Number) result).intValue();
 	}
 
-	private Object downloadService() throws Exception {
+	private Object downloadService() throws ReflectiveOperationException {
 		Object cached = downloadService;
 		if (cached != null) return cached;
 		synchronized (this) {
@@ -273,39 +275,30 @@ final class WeChatImageDownloader {
 
 	private void poll(Task task) {
 		long now = SystemClock.elapsedRealtime();
-		List<ReadyCallback> ready = null;
 		synchronized (tasks) {
 			if (tasks.get(task.base.msgSvrId) != task) return;
-			Iterator<Map.Entry<Long, Waiter>> iterator = task.waiters.entrySet().iterator();
-			while (iterator.hasNext()) if (iterator.next().getValue().deadline <= now) iterator.remove();
+			pruneExpiredWaiters(task, now);
 			if (task.waiters.isEmpty()) {
 				tasks.remove(task.base.msgSvrId, task);
 				return;
 			}
-			if (task.ready) {
-				ready = new ArrayList<>();
-				for (Waiter waiter : task.waiters.values()) ready.add(waiter.callback);
-				tasks.remove(task.base.msgSvrId, task);
-			}
-		}
-		if (ready != null) {
-			for (ReadyCallback callback : ready) {
-				try { callback.ready(task.completedRow); }
-				catch (Throwable failure) { log("large_callback_failed", "type=" + failure.getClass().getSimpleName()); }
-			}
-			log("large_ready", "elapsedMs=" + (now - task.started));
-			return;
 		}
 
 		BaseRow current = queryBaseRow(task.base.msgSvrId, task.base.talker);
 		boolean complete = current != null && task.matches(current) && current.isComplete();
+		List<ReadyCallback> ready = null;
+		long completedAt = 0;
 		synchronized (tasks) {
 			if (tasks.get(task.base.msgSvrId) != task) return;
 			if (complete) {
-				task.completedRow = current;
-				task.ready = true;
-			}
-			else if (worker.getQueue().size() < 16) {
+				completedAt = SystemClock.elapsedRealtime();
+				pruneExpiredWaiters(task, completedAt);
+				if (!task.waiters.isEmpty()) {
+					ready = new ArrayList<>(task.waiters.size());
+					for (Waiter waiter : task.waiters.values()) ready.add(waiter.callback);
+				}
+				tasks.remove(task.base.msgSvrId, task);
+			} else if (worker.getQueue().size() < 16) {
 				try {
 					task.future = worker.schedule(() -> poll(task), 100, TimeUnit.MILLISECONDS);
 					return;
@@ -318,7 +311,21 @@ final class WeChatImageDownloader {
 				return;
 			}
 		}
-		poll(task);
+		if (ready != null) {
+			for (ReadyCallback callback : ready) {
+				try { callback.ready(current); }
+				catch (Throwable failure) {
+					XposedBridge.rethrowFrameworkError(failure);
+					log("large_callback_failed", "type=" + failure.getClass().getSimpleName());
+				}
+			}
+			log("large_ready", "elapsedMs=" + (completedAt - task.started));
+		}
+	}
+
+	private static void pruneExpiredWaiters(Task task, long now) {
+		Iterator<Map.Entry<Long, Waiter>> iterator = task.waiters.entrySet().iterator();
+		while (iterator.hasNext()) if (iterator.next().getValue().deadline <= now) iterator.remove();
 	}
 
 	/** Decodes WXGF/HEVC-backed images only after the normal image decoder has rejected the file. */
@@ -334,13 +341,13 @@ final class WeChatImageDownloader {
 			if (decoded.length == 0 || decoded.length > MAX_SOURCE_BYTES) return null;
 			log("large_wxgf", "sourceBytes=" + source.length + " decodedBytes=" + decoded.length);
 			return decoded;
-		} catch (Throwable failure) {
+		} catch (IOException | ReflectiveOperationException | RuntimeException | OutOfMemoryError failure) {
 			log("large_wxgf_failed", "type=" + failure.getClass().getSimpleName());
 			return null;
 		}
 	}
 
-	private static byte[] readAll(File file, int size) throws Exception {
+	private static byte[] readAll(File file, int size) throws IOException {
 		try (FileInputStream input = new FileInputStream(file)) {
 			byte[] source = new byte[size];
 			int offset = 0;
@@ -462,8 +469,6 @@ final class WeChatImageDownloader {
 		final long started = SystemClock.elapsedRealtime();
 		final Map<Long, Waiter> waiters = new HashMap<>();
 		volatile ScheduledFuture<?> future;
-		volatile boolean ready;
-		volatile BaseRow completedRow;
 		Task(BaseRow base, long msgLocalId) {
 			this.base = base;
 			this.msgLocalId = msgLocalId;

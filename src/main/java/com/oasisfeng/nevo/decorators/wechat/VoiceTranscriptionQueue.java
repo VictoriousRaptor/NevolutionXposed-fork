@@ -33,8 +33,18 @@ final class VoiceTranscriptionQueue {
 
     void submit(Identity id, Backend backend, BooleanSupplier valid, Consumer<String> result) {
         long now = clock.getAsLong();
-        tasks.values().removeIf(t -> now < t.created || now - t.created >= TTL);
-        if (tasks.containsKey(id) || !valid.getAsBoolean()) return;
+        tasks.values().removeIf(t -> {
+            if (now < t.created || now - t.created >= TTL) {
+                t.done = true;
+                if (t == active) active = null;
+                return true;
+            }
+            return false;
+        });
+        if (tasks.containsKey(id) || !valid.getAsBoolean()) {
+            pump();
+            return;
+        }
         if (tasks.size() >= 64) {
             Task evicted = tasks.remove(tasks.keySet().iterator().next());
             evicted.done = true;

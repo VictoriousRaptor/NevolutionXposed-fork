@@ -11,10 +11,8 @@ import java.util.Set;
 final class MessageIdentityPolicy {
     enum Identity { SELF, PEER, UNKNOWN }
 
-    static Identity resolve(boolean personPresent, String sender, boolean moduleReply,
-                            boolean messagingContext) {
+    static Identity resolve(boolean personPresent, String sender, boolean messagingContext) {
         if (personPresent) return Identity.PEER;
-        if (moduleReply) return Identity.SELF;
         if (sender != null && !sender.isEmpty()) return Identity.PEER;
         if (messagingContext && sender == null) return Identity.SELF;
         return Identity.UNKNOWN;
@@ -29,18 +27,16 @@ final class MessageIdentityPolicy {
         final T value;
         final long time;
         final Object signature;
-        final String replyId;
         final int source;
         /** Trusted message identity, already scoped to its conversation/sender; null when absent. */
         final Object stableId;
-        Entry(T value, long time, Object signature, String replyId, int source) {
-            this(value, time, signature, replyId, source, null);
+        Entry(T value, long time, Object signature, int source) {
+            this(value, time, signature, source, null);
         }
-        Entry(T value, long time, Object signature, String replyId, int source, Object stableId) {
+        Entry(T value, long time, Object signature, int source, Object stableId) {
             this.value = value;
             this.time = time;
             this.signature = signature;
-            this.replyId = replyId;
             this.source = source;
             this.stableId = stableId;
         }
@@ -66,12 +62,10 @@ final class MessageIdentityPolicy {
 
     static <T> List<T> mergeDistinct(List<Entry<T>> input, int limit, Comparator<Entry<T>> order) {
         List<Entry<T>> result = new ArrayList<>();
-        Set<String> replies = new HashSet<>();
         for (int i = 0; i < input.size(); i++) {
             Entry<T> entry = input.get(i);
-            if (entry.replyId != null && !replies.add(entry.replyId)) continue;
             int occurrence = 0;
-            if (entry.stableId == null && entry.time > 0 && entry.replyId == null) {
+            if (entry.stableId == null && entry.time > 0) {
                 for (int j = 0; j <= i; j++) {
                     Entry<T> preceding = input.get(j);
                     if (preceding.source == entry.source && same(entry, preceding)) occurrence++;

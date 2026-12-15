@@ -43,10 +43,20 @@ public class WeChatReplyProfileTest {
 		assertEquals("wechat-legacy", WeChatReplyProfile.forPackage("8.0.76", 0L).label);
 	}
 
-	@Test public void mapsByVersionCodeWhenTheVersionNameDiffers() {
-		assertEquals("wechat-8.0.78", WeChatReplyProfile.forPackage("8.0.78.dev", 3180L).label);
+	@Test public void requiresExactVersionNameAndCodeForAllMappedBuilds() {
+		assertEquals("wechat-legacy", WeChatReplyProfile.forPackage("8.0.78.dev", 3180L).label);
 		assertEquals("wechat-legacy", WeChatReplyProfile.forPackage("8.0.77.dev", 3160L).label);
-		assertEquals("wechat-8.0.72", WeChatReplyProfile.forPackage("unknown", 3085L).label);
+		assertEquals("wechat-legacy", WeChatReplyProfile.forPackage("unknown", 3085L).label);
+		assertEquals("wechat-legacy", WeChatReplyProfile.forPackage("8.0.78", 0L).label);
+		assertEquals("wechat-legacy", WeChatReplyProfile.forPackage("8.0.72", 0L).label);
+	}
+
+	@Test public void includes8072Build3100InSelectorCandidates() {
+		WeChatProfileSelector.BuildId build = new WeChatProfileSelector.BuildId("8.0.72", 3100L, 1L);
+		WeChatProfileSelector.Selection<WeChatReplyProfile> selected = new WeChatProfileSelector(1)
+				.select("reply", build, WeChatReplyProfile.candidates(), profile -> true, null);
+		assertEquals(WeChatProfileSelector.MatchKind.EXACT, selected.kind);
+		assertEquals("wechat-8.0.72/3100", selected.profile.label);
 	}
 
 	@Test public void refusesUnknownVersionsWithTheLegacyProfile() {
@@ -135,10 +145,9 @@ public class WeChatReplyProfileTest {
 	}
 
 	@Test public void receiverHookFailureClosesSyntheticAvailabilityEvenWithReadyGates() throws Exception {
-		Class<?> hook = Class.forName("com.oasisfeng.nevo.xposed.MainHook");
-		Field profileField = hook.getDeclaredField("sReplyProfile");
-		Field receiverField = hook.getDeclaredField("sMMAutoMessageReplyReceiverClass");
-		Field gatesField = hook.getDeclaredField("sCarModeGates");
+		Field profileField = WeChatReplyRuntime.class.getDeclaredField("sReplyProfile");
+		Field receiverField = WeChatReplyRuntime.class.getDeclaredField("sMMAutoMessageReplyReceiverClass");
+		Field gatesField = WeChatReplyRuntime.class.getDeclaredField("sCarModeGates");
 		profileField.setAccessible(true); receiverField.setAccessible(true); gatesField.setAccessible(true);
 		Object oldProfile = profileField.get(null), oldReceiver = receiverField.get(null);
 		WeChatReplyProfile.GateBatch gates = (WeChatReplyProfile.GateBatch) gatesField.get(null);
@@ -151,9 +160,9 @@ public class WeChatReplyProfileTest {
 				    Arrays.asList("c", "d", "b")));
 			ready.setBoolean(gates, true);
 			receiverField.set(null, null); // Receiver hook threw before publishing success.
-			assertFalse((Boolean) hook.getMethod("isSyntheticReplyAvailable").invoke(null));
+			assertFalse(WeChatReplyRuntime.isSyntheticReplyAvailable());
 			receiverField.set(null, ValidReceiver.class);
-			assertTrue((Boolean) hook.getMethod("isSyntheticReplyAvailable").invoke(null));
+			assertTrue(WeChatReplyRuntime.isSyntheticReplyAvailable());
 		} finally {
 			profileField.set(null, oldProfile); receiverField.set(null, oldReceiver);
 			ready.setBoolean(gates, oldReady);

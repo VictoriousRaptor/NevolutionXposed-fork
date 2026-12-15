@@ -15,14 +15,32 @@ import androidx.core.app.NotificationCompat;
 
 import com.oasisfeng.nevo.xposed.R;
 
+import java.util.concurrent.ConcurrentHashMap;
+
 import static com.oasisfeng.nevo.sdk.NevoDecoratorService.TEMPLATE_MESSAGING;
 
 /** Presentation metadata is separate from transcript identity and reply eligibility. */
 final class WeChatNotificationAppearance {
     static final String OWNER = "nevo.wechat.appearance";
+    private static final String[] COLLAPSED_DIVIDERS = { "app_name_divider", "app_name_text_divider" };
+    private static final String[] COMPACT_HEADER_FIELDS = {
+            "app_name_text", "header_text", "app_name_divider",
+            "header_text_divider", "header_text_secondary_divider"
+    };
+    private static final ConcurrentHashMap<String, Integer> ANDROID_IDS = new ConcurrentHashMap<>();
+
+    @SuppressLint("DiscouragedApi") // Framework notification resource IDs are private and invariant per process.
+    private static int androidId(Resources resources, String type, String name) {
+        String key = type + '/' + name;
+        Integer cached = ANDROID_IDS.get(key);
+        if (cached != null) return cached;
+        int id = resources.getIdentifier(name, type, "android");
+        ANDROID_IDS.put(key, id);
+        return id;
+    }
 
     static void mark(Notification notification) {
-        if (WeChatMessage.isChat(notification.tickerText) || notification.extras.getBoolean(NotificationMessages.STORED))
+        if (NotificationMessages.isChat(notification.tickerText) || notification.extras.getBoolean(NotificationMessages.STORED))
             notification.extras.putString(OWNER, WeChatDecorator.WECHAT_PACKAGE);
     }
 
@@ -35,14 +53,13 @@ final class WeChatNotificationAppearance {
         return WeChatDecorator.WECHAT_PACKAGE.equals(packageName) && WeChatDecorator.WECHAT_PACKAGE.equals(owner);
     }
 
-    @SuppressLint("DiscouragedApi") // Framework notification view IDs are private and vary across system layouts.
     static RemoteViews hideCollapsedAppName(RemoteViews original, Resources resources) {
-        int appName = resources.getIdentifier("app_name_text", "id", "android");
+        int appName = androidId(resources, "id", "app_name_text");
         if (appName == 0) return original;
         RemoteViews result = original.clone();
         result.setViewVisibility(appName, View.GONE);
-        for (String name : new String[]{"app_name_divider", "app_name_text_divider"}) {
-            int divider = resources.getIdentifier(name, "id", "android");
+        for (String name : COLLAPSED_DIVIDERS) {
+            int divider = androidId(resources, "id", name);
             if (divider != 0) result.setViewVisibility(divider, View.GONE);
         }
         return result;
@@ -54,16 +71,15 @@ final class WeChatNotificationAppearance {
         notification.headsUpContentView = null;
     }
 
-    @SuppressLint("DiscouragedApi") // Only the two verified framework compact heads-up templates are supported.
     static RemoteViews privateCompactHeadsUp(RemoteViews original, Resources resources, Notification notification) {
         if (!isMessaging(notification) || !notification.extras.getBoolean(NotificationMessages.STORED)
                 || notification.fullScreenIntent != null
                 || notification.extras.getBoolean(NotificationCompat.EXTRA_IS_GROUP_CONVERSATION)
-                || notification.extras.getInt(ConversationClassification.TYPE) == ConversationTypePolicy.BOT)
+                || notification.extras.getInt(ConversationClassification.TYPE) == ConversationManager.Conversation.TYPE_BOT)
             return original;
         int layout = original.getLayoutId();
-        int messagingLayout = resources.getIdentifier("notification_template_material_messaging_compact_heads_up", "layout", "android");
-        int baseLayout = resources.getIdentifier("notification_template_material_compact_heads_up_base", "layout", "android");
+        int messagingLayout = androidId(resources, "layout", "notification_template_material_messaging_compact_heads_up");
+        int baseLayout = androidId(resources, "layout", "notification_template_material_compact_heads_up_base");
         if (layout == 0 || (layout != messagingLayout && layout != baseLayout)) return original;
 
         NotificationCompat.MessagingStyle style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification);
@@ -81,9 +97,9 @@ final class WeChatNotificationAppearance {
         CharSequence peer = notification.extras.getCharSequence(NotificationMessages.TITLE);
         if (TextUtils.isEmpty(peer) && message.getPerson() != null) peer = message.getPerson().getName();
         if (TextUtils.isEmpty(peer) || TextUtils.isEmpty(message.getText())) return original;
-        int title = resources.getIdentifier("title", "id", "android");
-        int body = resources.getIdentifier("header_text_secondary", "id", "android");
-        int titleFormat = resources.getIdentifier("notification_messaging_title_template", "string", "android");
+        int title = androidId(resources, "id", "title");
+        int body = androidId(resources, "id", "header_text_secondary");
+        int titleFormat = androidId(resources, "string", "notification_messaging_title_template");
         if (title == 0 || body == 0 || titleFormat == 0) return original;
 
         if (com.oasisfeng.nevo.xposed.BuildConfig.DEBUG) android.util.Log.i("WeChat.Appearance",
@@ -98,9 +114,8 @@ final class WeChatNotificationAppearance {
         result.setTextViewText(body, message.getText());
         result.setViewVisibility(body, View.VISIBLE);
         // Compact templates put these header fields on the same line. Keep just the title and body.
-        for (String name : new String[]{"app_name_text", "header_text", "app_name_divider",
-                "header_text_divider", "header_text_secondary_divider"}) {
-            int id = resources.getIdentifier(name, "id", "android");
+        for (String name : COMPACT_HEADER_FIELDS) {
+            int id = androidId(resources, "id", name);
             if (id != 0) result.setViewVisibility(id, View.GONE);
         }
         return result;
@@ -109,7 +124,7 @@ final class WeChatNotificationAppearance {
     static void useNativeAvatar(NotificationAppearanceHookProfile.Avatar profile, Object style, Notification notification)
             throws IllegalAccessException {
         if (!TEMPLATE_MESSAGING.equals(notification.extras.getString(Notification.EXTRA_TEMPLATE))
-                || notification.extras.getInt(ConversationClassification.TYPE) == ConversationTypePolicy.BOT) return;
+                || notification.extras.getInt(ConversationClassification.TYPE) == ConversationManager.Conversation.TYPE_BOT) return;
         Icon icon = notification.getLargeIcon();
         boolean normalizedPrivate = notification.extras.getBoolean(NotificationMessages.STORED)
                 && notification.extras.containsKey(NotificationCompat.EXTRA_IS_GROUP_CONVERSATION)
@@ -125,40 +140,42 @@ final class WeChatNotificationAppearance {
         return TEMPLATE_MESSAGING.equals(notification.extras.getString(Notification.EXTRA_TEMPLATE));
     }
 
-    @SuppressLint({"BlockedPrivateApi", "DiscouragedApi"}) // Optional Xposed renderer uses private framework APIs and view IDs.
+    @SuppressLint("BlockedPrivateApi") // Optional Xposed renderer uses private framework APIs and view IDs.
     static RemoteViews withImagePreview(RemoteViews original, Resources resources,
                                              ApplicationInfo moduleInfo, Notification notification)
             throws ReflectiveOperationException {
         if (!isMessaging(notification)) return original;
-        int column = resources.getIdentifier("notification_main_column", "id", "android");
+        int column = androidId(resources, "id", "notification_main_column");
         if (column == 0) return original;
         RemoteViews result = original.clone();
         // SystemUI may reapply onto the previous view tree: remove our old image before adding one.
         java.lang.reflect.Method remove = ImagePreviewPresentation.imageCapabilities().removeFromParent;
         if (remove == null) throw new NoSuchMethodException("Unsupported RemoteViews.removeFromParent signature");
         remove.invoke(result, R.id.wechat_preview_image);
-        boolean trackedImage = ImagePreviewLoader.isTracked(notification)
-                && ImagePreviewPresentation.hasIncomingPlaceholder(notification.extras);
-        if (trackedImage && !ImagePreviewPresentation.disallowReapply(result)) return result;
-        if (!ImagePreviewLoader.isPreview(notification)) return result;
+        boolean tracked = ImagePreviewLoader.isTracked(notification);
+        boolean preview = ImagePreviewLoader.isPreview(notification);
+        if (!tracked && !preview) return result;
+        ImagePreviewPresentation.ParsedMessages parsed = ImagePreviewPresentation.parseMessages(notification.extras);
+        if (tracked && parsed.hasIncomingPlaceholder() && !ImagePreviewPresentation.disallowReapply(result)) return result;
+        if (!preview) return result;
         Bitmap bitmap = notification.extras.getParcelable(Notification.EXTRA_PICTURE);
         Icon pictureIcon = notification.extras.getParcelable(Notification.EXTRA_PICTURE_ICON);
         if (bitmap == null && pictureIcon == null) return result;
-        int messagingRoot = resources.getIdentifier("status_bar_latest_event_content", "id", "android");
+        int messagingRoot = androidId(resources, "id", "status_bar_latest_event_content");
         if (!ImagePreviewPresentation.supportsMessageData(resources, original.getLayoutId(), messagingRoot)) return result;
-        Bundle display = ImagePreviewPresentation.withoutPlaceholder(notification.extras,
+        Bundle display = parsed.withoutPlaceholder(notification.extras,
                 notification.extras.getLong(ImagePreviewLoader.IMAGE_MESSAGE_ID));
         if (display == null) return result;
-        RemoteViews image = ImagePreviewRemoteViews.create(moduleInfo, R.layout.wechat_group_image_preview);
+        RemoteViews image = ImagePreviewPresentation.createModuleViews(moduleInfo, R.layout.wechat_group_image_preview);
         // NotificationManager may offload the bitmap and retain only a URI-backed picture icon.
         if (bitmap != null) image.setImageViewBitmap(R.id.wechat_preview_image, bitmap);
         else image.setImageViewIcon(R.id.wechat_preview_image, pictureIcon);
         // The 2025 MessagingStyle body is inset from the card edge, but children appended here are not.
         // Use the framework's own content inset so OEM dimensions and RTL follow the surrounding message.
-        int conversation = resources.getIdentifier("notification_2025_template_expanded_conversation", "layout", "android");
-        int messaging = resources.getIdentifier("notification_2025_template_expanded_messaging", "layout", "android");
+        int conversation = androidId(resources, "layout", "notification_2025_template_expanded_conversation");
+        int messaging = androidId(resources, "layout", "notification_2025_template_expanded_messaging");
         if (original.getLayoutId() == conversation || original.getLayoutId() == messaging) {
-            int insetId = resources.getIdentifier("notification_2025_content_margin_start", "dimen", "android");
+            int insetId = androidId(resources, "dimen", "notification_2025_content_margin_start");
             if (insetId != 0) {
                 int inset = resources.getDimensionPixelSize(insetId);
                 boolean rtl = resources.getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;

@@ -64,13 +64,13 @@ public class ImagePreviewPolicyTest {
 
 	@Test public void maximumWaitFallsBackWhileTheThumbnailIdentityIsStillValid() {
 		ImageEventIndex index = new ImageEventIndex();
-		index.put("synthetic-chat", 1, 10000, java.util.Collections.singletonList("synthetic-thumb"), 1000);
+		index.put("synthetic-chat", 1, 0, 10000, java.util.Collections.singletonList("synthetic-thumb"), 1000);
 		long started = 2000;
 		long deadline = ImagePreviewPolicy.deadline(started, 30000, 1000);
-		assertNotNull(index.select("synthetic-chat", 10000, started, deadline));
+		assertNotNull(index.select("synthetic-chat", 0, 10000, started, deadline));
 		assertFalse(ImagePreviewPolicy.shouldWaitForQuality(384, 216, ImagePreviewPolicy.QUALITY_THUMBNAIL,
 				1080, 608, deadline - started, false, deadline - started));
-		assertNull(index.select("synthetic-chat", 10000, started, 32000));
+		assertNull(index.select("synthetic-chat", 0, 10000, started, 32000));
 	}
 
 	@Test public void identityLimitNeverExtendsTheConfiguredWait() {

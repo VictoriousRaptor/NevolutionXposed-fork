@@ -45,7 +45,6 @@ final class ImagePreviewLoader {
 	private static final String READY = "nevo.wechat.imageReady";
 	private static final String NOTIFICATION_TOKEN = "nevo.wechat.imageNotificationToken";
 	static final String IMAGE_MESSAGE_ID = "nevo.wechat.imageMessageServerId";
-	private static final AtomicLong SEQUENCE = new AtomicLong(SystemClock.elapsedRealtimeNanos());
 	private final Handler main = new Handler(Looper.getMainLooper());
 	private final WeChatImageEvents events;
 	private final WeChatImageDownloader largePreview = new WeChatImageDownloader();
@@ -57,7 +56,7 @@ final class ImagePreviewLoader {
 	});
 	ImagePreviewLoader(WeChatImageEvents events) {
 		this.events = events;
-		log("diagnostic_build", "revision=image-diag-2");
+		diagnostics = BuildConfig.DEBUG && BuildConfig.IMAGE_DIAGNOSTICS ? new Diagnostics(events, pending, worker) : null;
 		worker.setKeepAliveTime(30, TimeUnit.SECONDS);
 		worker.allowCoreThreadTimeOut(true);
 		worker.setRemoveOnCancelPolicy(true);
@@ -72,7 +71,7 @@ final class ImagePreviewLoader {
 	private final Map<String, Preview> previews = new ConcurrentHashMap<>();
 	// Accessed only by the worker; one candidate must never be assigned to two notifications.
 	private final LinkedHashMap<String, Long> claimed = new LinkedHashMap<>();
-	private final Map<Long, Request> probes = new ConcurrentHashMap<>();
+	private final Diagnostics diagnostics;
 	private volatile boolean largePreviewEnabled;
 	private volatile int waitMillis = ImagePreviewPolicy.DEFAULT_WAIT_MS;
 
@@ -84,24 +83,52 @@ final class ImagePreviewLoader {
 	private static final long PREVIEW_CACHE_BYTES = 16L * 1024 * 1024;
 	private static final long MAX_SOURCE_BYTES = 20L * 1024 * 1024;
 
+	/** Verified message identity is independent of image bytes; continuity also requires the live notification lineage. */
+	record Identity(String talker, long serverId) {
+		static Identity verified(boolean verified, String talker, long serverId) {
+			return verified && talker != null && !talker.trim().isEmpty() && serverId > 0
+					? new Identity(talker, serverId) : null;
+		}
+
+		static boolean continues(long token, long activeToken, String talker, String currentTalker,
+				String event, String currentEvent, List<String> original, List<String> current, int imageCount) {
+			return token != 0 && token == activeToken && talker != null && talker.equals(currentTalker)
+					&& event != null && event.equals(currentEvent) && imageCount == 1
+					&& !original.isEmpty() && current.size() >= original.size()
+					&& original.equals(current.subList(0, original.size()));
+		}
+	}
+
+	static boolean matchesRequest(long expected, long actual) {
+		return expected != 0 && expected == actual;
+	}
+
 	static boolean isPreview(Notification n) { return n.extras.getBoolean(READY); }
 	static boolean isTracked(Notification n) { return n.extras.getLong(TOKEN) != 0; }
-	static ImageNotificationIdentity notificationIdentity(Notification n) {
-		return ImageNotificationIdentity.verified(n.extras.getBoolean(WeChatRecallEvents.VERIFIED_KEY),
+	static Identity notificationIdentity(Notification n) {
+		return Identity.verified(n.extras.getBoolean(WeChatRecallEvents.VERIFIED_KEY),
 				n.extras.getString(NotificationMessages.KEY), n.extras.getLong(NotificationMessages.SERVER_ID));
+	}
+
+	private void cancelRequest(Request request) {
+		request.markCancelled();
+		request.reattachRetries.cancel();
+		wxgfCache.close(request.cacheOwner);
+		largePreview.cancel(request.token);
+		if (diagnostics != null) diagnostics.remove(request.token);
 	}
 
 	/** A recalled message must not leave a picture or allow its pending worker to publish again. */
 	synchronized void discard(String tag, int id, Notification notification) {
 		String key = id + ":" + tag;
-		probes.values().removeIf(probe -> probe.key.equals(key));
+		if (diagnostics != null) diagnostics.removeByKey(key);
 		Request request = pending.remove(key);
-		if (request != null) {
-			wxgfCache.close(request.cacheOwner);
-			if (request.future != null) request.future.cancel(false);
-			largePreview.cancel(request.token);
+		if (request != null) cancelRequest(request);
+		Preview preview = previews.remove(key);
+		if (preview != null) {
+			preview.request.markCancelled();
+			preview.request.reattachRetries.cancel();
 		}
-		previews.remove(key);
 		clearPresentation(notification);
 	}
 
@@ -115,17 +142,18 @@ final class ImagePreviewLoader {
 		String prefix = id + ":";
 		for (Request request : pending.values()) {
 			if (!request.key.startsWith(prefix) || request.notificationToken == 0 || request.notificationToken > readToken) continue;
-			if (pending.remove(request.key, request)) {
-				wxgfCache.close(request.cacheOwner);
-				if (request.future != null) request.future.cancel(false);
-				largePreview.cancel(request.token);
-				probes.remove(request.token);
+			if (pending.remove(request.key, request)) cancelRequest(request);
+		}
+		for (Map.Entry<String, Preview> entry : previews.entrySet()) {
+			Preview preview = entry.getValue();
+			if (!entry.getKey().startsWith(prefix) || preview.request.notificationToken == 0
+					|| preview.request.notificationToken > readToken) continue;
+			if (previews.remove(entry.getKey(), preview)) {
+				preview.request.markCancelled();
+				preview.request.reattachRetries.cancel();
 			}
 		}
-		previews.entrySet().removeIf(entry -> entry.getKey().startsWith(prefix)
-				&& entry.getValue().request.notificationToken != 0 && entry.getValue().request.notificationToken <= readToken);
-		probes.entrySet().removeIf(entry -> entry.getValue().key.startsWith(prefix)
-				&& entry.getValue().notificationToken != 0 && entry.getValue().notificationToken <= readToken);
+		if (diagnostics != null) diagnostics.removeRead(prefix, readToken);
 	}
 
 	static void clearReadPresentation(Notification notification, long readToken) {
@@ -158,35 +186,47 @@ final class ImagePreviewLoader {
 	 * WeChat updates the whole conversation notification for every later message. Re-attach the preview only when the
 	 * update still lists that exact image message, so the picture is never carried over to an unrelated notification.
 	 */
-	synchronized void keepPreview(Context context, NotificationManager manager, String tag, int id, Notification n, String talker,
+	void keepPreview(Context context, NotificationManager manager, String tag, int id, Notification n, String talker,
 			List<NotificationCompat.MessagingStyle.Message> messages) {
 		if (context == null || talker == null || talker.isEmpty() || isPreview(n)) return;
 		prunePreviews(SystemClock.elapsedRealtime());
 		String key = id + ":" + tag;
-		Request request = pending.get(key);
-		Preview preview = previews.get(key);
-		if (request == null && preview != null) request = preview.request;
+		Request request;
+		synchronized (this) {
+			request = pending.get(key);
+			Preview preview = previews.get(key);
+			if (request == null && preview != null) request = preview.request;
+		}
 		if (request == null) return;
+		// Keep Binder IPC outside the loader monitor.
 		Notification previous = active(manager, tag, id);
 		ImageEventIndex.Entry event = events.index.select(talker, request.identity, request.when, request.started, SystemClock.elapsedRealtime());
-		boolean safe = ImageNotificationIdentity.continues(request.token, previous == null ? 0 : previous.extras.getLong(TOKEN),
+		int images = imageCount(messages);
+		boolean safe = Identity.continues(request.token, previous == null ? 0 : previous.extras.getLong(TOKEN),
 				request.resolvedTalker, talker, request.eventKey, event == null ? null : event.key,
-				request.messages, messageIdentity(messages), imageCount(messages));
-		if (!safe) {
-			pending.remove(key, request);
-			probes.remove(request.token);
-			wxgfCache.close(request.cacheOwner);
-			if (request.future != null) request.future.cancel(false);
-			largePreview.cancel(request.token);
-			previews.remove(key);
-			log("continuity_rejected", "request=" + request.token + " activeToken="
-					+ (previous == null ? 0 : previous.extras.getLong(TOKEN)) + " images=" + imageCount(messages));
-			return;
+				request.messages, messageIdentity(messages), images);
+		synchronized (this) {
+			Preview currentPreview = previews.get(key);
+			boolean stillTracked = pending.get(key) == request
+					|| (currentPreview != null && currentPreview.request == request);
+			if (!stillTracked || request.cancelled) return;
+			if (!safe) {
+				pending.remove(key, request);
+				cancelRequest(request);
+				Preview removed = previews.remove(key);
+				if (removed != null && removed.request != request) {
+					removed.request.markCancelled();
+					removed.request.reattachRetries.cancel();
+				}
+				if (BuildConfig.DEBUG) log("continuity_rejected", "request=" + request.token + " activeToken="
+						+ (previous == null ? 0 : previous.extras.getLong(TOKEN)) + " images=" + images);
+				return;
+			}
+			n.extras.putLong(TOKEN, request.token);
+			n.extras.putLong(NOTIFICATION_TOKEN, request.notificationToken);
+			if (BuildConfig.DEBUG) log("continuity", "request=" + request.token + " pending=" + pending.containsKey(key));
+			scheduleReattach(context, manager, tag, id, request);
 		}
-		n.extras.putLong(TOKEN, request.token);
-		n.extras.putLong(NOTIFICATION_TOKEN, request.notificationToken);
-		log("continuity", "request=" + request.token + " pending=" + pending.containsKey(key));
-		scheduleReattach(context, manager, tag, id, request);
 	}
 
 	/** Recheck after the source notification has left its notify hook; its final system commit follows Local.apply(). */
@@ -206,9 +246,14 @@ final class ImagePreviewLoader {
 	/** One retry chain per request; each source update replaces the queued callback and resets its window. */
 	static final class ReattachRetries {
 		private Runnable scheduled;
+		private Consumer<Runnable> remove;
 
 		synchronized void restart(Consumer<Runnable> post, Consumer<Runnable> remove, BooleanSupplier attempt) {
-			if (scheduled != null) remove.accept(scheduled);
+			if (scheduled != null) {
+				if (this.remove != null) this.remove.accept(scheduled);
+				else remove.accept(scheduled);
+			}
+			this.remove = remove;
 			scheduled = new Runnable() {
 				private int remaining = PREVIEW_REATTACH_RETRIES;
 
@@ -221,20 +266,27 @@ final class ImagePreviewLoader {
 					synchronized (ReattachRetries.this) {
 						if (scheduled != this) return;
 						if (active && --remaining > 0) post.accept(this);
-						else scheduled = null;
+						else {
+							scheduled = null;
+							ReattachRetries.this.remove = null;
+						}
 					}
 				}
 			};
 			post.accept(scheduled);
 		}
+
+		synchronized void cancel() {
+			if (scheduled != null && remove != null) remove.accept(scheduled);
+			scheduled = null;
+			remove = null;
+		}
 	}
 
 	private static int imageCount(List<NotificationCompat.MessagingStyle.Message> messages) {
 		int count = 0;
-		for (NotificationCompat.MessagingStyle.Message message : messages) {
-			CharSequence text = message.getText();
-			if (text != null && ("图片".contentEquals(text) || "[图片]".contentEquals(text))) count++;
-		}
+		for (NotificationCompat.MessagingStyle.Message message : messages)
+			if (ImagePreviewPresentation.isPlaceholder(message.getText())) count++;
 		return count;
 	}
 
@@ -256,47 +308,64 @@ final class ImagePreviewLoader {
 		return null;
 	}
 
-	synchronized void request(Context context, NotificationManager manager, String tag, int id, Notification n, TalkerSource talker,
-			List<NotificationCompat.MessagingStyle.Message> messages, ImageNotificationIdentity identity) {
+	void request(Context context, NotificationManager manager, String tag, int id, Notification n, TalkerSource talker,
+			List<NotificationCompat.MessagingStyle.Message> messages, Identity identity) {
 		if (context == null || n.extras.containsKey(TOKEN)) return;
-		if (!events.isAvailable()) { log("fallback", "reason=events_unavailable scans=0"); return; }
-		String key = id + ":" + tag;
-		Request old = pending.get(key);
-		Notification previous = active(manager, tag, id);
-		if (old != null && previous != null && previous.extras.getLong(TOKEN) == old.token
-				&& Objects.equals(old.identity, identity)
-				&& old.messages.equals(messageIdentity(messages)) && old.when == n.when
-				&& Objects.equals(old.talker(), talker.talker()) && TextUtils.equals(old.title, n.extras.getCharSequence(Notification.EXTRA_TITLE))
-				&& TextUtils.equals(old.text, n.extras.getCharSequence(Notification.EXTRA_TEXT))) {
-			n.extras.putLong(TOKEN, old.token);
-			n.extras.putLong(NOTIFICATION_TOKEN, old.notificationToken);
+		if (!events.isAvailable()) {
+			if (BuildConfig.DEBUG) log("fallback", "reason=events_unavailable");
 			return;
 		}
-		if (pending.size() >= 8 && !pending.containsKey(key)) { log("fallback", "reason=request_limit"); return; }
-		if (worker.getQueue().size() >= 16) { log("fallback", "reason=queue_limit"); return; }
-		if (old != null) {
-			wxgfCache.close(old.cacheOwner);
-			if (old.future != null) old.future.cancel(false);
-			largePreview.cancel(old.token);
+		String key = id + ":" + tag;
+		Request snapshot;
+		synchronized (this) {
+			snapshot = pending.get(key);
 		}
-		probes.values().removeIf(probe -> probe.key.equals(key));
-		previews.remove(key);
-		Request request = new Request(key, talker, n, messageIdentity(messages), waitMillis, identity);
-		pending.put(key, request);
-		n.extras.putLong(TOKEN, request.token);
-		n.extras.putLong(NOTIFICATION_TOKEN, request.notificationToken);
-		log("queued", "request=" + request.token + " id=" + id + " when=" + request.when + " waitMs=" + request.waitMillis);
-		try {
-			request.future = worker.schedule(() -> resolve(context, manager, tag, id, request), 0, TimeUnit.MILLISECONDS);
-		} catch (RejectedExecutionException overloaded) {
-			pending.remove(key, request);
-			wxgfCache.close(request.cacheOwner);
-			log("fallback", "request=" + request.token + " reason=queue_full");
+		// Keep Binder IPC outside the loader monitor; skip it completely when no prior pending request exists.
+		Notification previous = snapshot != null ? active(manager, tag, id) : null;
+		List<String> incomingMessages = messageIdentity(messages);
+		synchronized (this) {
+			Request old = pending.get(key);
+			if (old != null && old == snapshot && previous != null && previous.extras.getLong(TOKEN) == old.token
+					&& Objects.equals(old.identity, identity)
+					&& old.messages.equals(incomingMessages) && old.when == n.when
+					&& Objects.equals(old.talker(), talker.talker()) && TextUtils.equals(old.title, n.extras.getCharSequence(Notification.EXTRA_TITLE))
+					&& TextUtils.equals(old.text, n.extras.getCharSequence(Notification.EXTRA_TEXT))) {
+				n.extras.putLong(TOKEN, old.token);
+				n.extras.putLong(NOTIFICATION_TOKEN, old.notificationToken);
+				return;
+			}
+			if (pending.size() >= 8 && !pending.containsKey(key)) {
+				if (BuildConfig.DEBUG) log("fallback", "reason=request_limit");
+				return;
+			}
+			if (worker.getQueue().size() >= 16) {
+				if (BuildConfig.DEBUG) log("fallback", "reason=queue_limit");
+				return;
+			}
+			if (old != null) cancelRequest(old);
+			if (diagnostics != null) diagnostics.removeByKey(key);
+			Preview removed = previews.remove(key);
+			if (removed != null) {
+				removed.request.markCancelled();
+				removed.request.reattachRetries.cancel();
+			}
+			Request request = new Request(key, talker, n, incomingMessages, waitMillis, identity);
+			pending.put(key, request);
+			n.extras.putLong(TOKEN, request.token);
+			n.extras.putLong(NOTIFICATION_TOKEN, request.notificationToken);
+			if (BuildConfig.DEBUG) log("queued", "request=" + request.token + " id=" + id + " when=" + request.when + " waitMs=" + request.waitMillis);
+			try {
+				request.setFuture(worker.schedule(() -> resolve(context, manager, tag, id, request), 0, TimeUnit.MILLISECONDS));
+			} catch (RejectedExecutionException overloaded) {
+				pending.remove(key, request);
+				cancelRequest(request);
+				if (BuildConfig.DEBUG) log("fallback", "request=" + request.token + " reason=queue_full");
+			}
 		}
 	}
 
 	private void resolve(Context context, NotificationManager manager, String tag, int id, Request request) {
-		if (pending.get(request.key) != request || request.publishing) return;
+		if (request.cancelled || pending.get(request.key) != request || request.publishing) return;
 		try {
 			String talker = request.talker();
 			if (talker == null || talker.isEmpty()) { retryOrFinish(context, manager, tag, id, request, "talker_pending"); return; }
@@ -316,8 +385,7 @@ final class ImagePreviewLoader {
 			request.eventKey = event.key;
 			request.deadline = Math.min(request.deadline,
 					ImagePreviewPolicy.deadline(request.started, request.waitMillis, event.observed));
-			request.probePaths = event.paths;
-			startProbe(request);
+			if (diagnostics != null) diagnostics.startProbe(request, event.paths);
 			Long owner = claimed.get(event.key);
 			if (owner != null && owner != request.token) { finish(request, "message_already_assigned"); return; }
 			ImagePreviewPolicy.Size target = targetSize(context);
@@ -330,8 +398,11 @@ final class ImagePreviewLoader {
 							new ImageEventIndex.Path(midPath, ImagePreviewPolicy.QUALITY_HD)), target, resolvedPaths, null);
 			}
 			boolean readableMidImage = scan.best != null;
-			if (readableMidImage) log("mid_image_ready", "request=" + request.token);
-			else scan = scanCandidates(request, event.paths, target, resolvedPaths, null);
+			if (readableMidImage) {
+				if (BuildConfig.DEBUG) log("mid_image_ready", "request=" + request.token);
+			} else {
+				scan = scanCandidates(request, event.paths, target, resolvedPaths, null);
+			}
 			boolean largeCandidateConsidered = false;
 			if (!readableMidImage && largePreviewEnabled && event.msgSvrId > 0
 					&& (scan.best == null || ImagePreviewPolicy.shouldRequestNormalImage(scan.best.width,
@@ -342,7 +413,7 @@ final class ImagePreviewLoader {
 					WeChatImageDownloader.BaseRow row = largePreview.queryBaseRow(event.msgSvrId, talker);
 					if (!request.largeLookupLogged || row != null) {
 						request.largeLookupLogged = true;
-						log("large_lookup", "request=" + request.token + " row=" + (row != null)
+						if (BuildConfig.DEBUG) log("large_lookup", "request=" + request.token + " row=" + (row != null)
 								+ " originalRowFollowed=false");
 					}
 					request.largeRow = row;
@@ -359,14 +430,16 @@ final class ImagePreviewLoader {
 								scan.best.height, scan.best.quality, target.width, target.height))) {
 					WeChatImageDownloader.BaseRow row = request.largeRow;
 					request.largeSubmitAttempted = true;
-					largePreview.request(row, event, request.token,
+					request.largeDownloadInFlight = largePreview.request(row, event, request.token,
 							request.deadline, completedRow -> {
+								request.largeDownloadInFlight = false;
+								if (request.cancelled) return;
 								if (completedRow != null) {
 									request.largeDownloadComplete = true;
 									request.largePaths = completedRow.paths();
 								}
 								try {
-									request.future = worker.schedule(() -> resolve(context, manager, tag, id, request), 0, TimeUnit.MILLISECONDS);
+									request.setFuture(worker.schedule(() -> resolve(context, manager, tag, id, request), 0, TimeUnit.MILLISECONDS));
 								} catch (RejectedExecutionException ignored) {
 									finish(request, "queue_full");
 								}
@@ -378,7 +451,7 @@ final class ImagePreviewLoader {
 			int valid = scan.valid;
 			if (!request.diagnosed) {
 				request.diagnosed = true;
-				log("resolved", "request=" + request.token + " paths=" + event.paths.size() + " valid=" + valid
+				if (BuildConfig.DEBUG) log("resolved", "request=" + request.token + " paths=" + event.paths.size() + " valid=" + valid
 						+ " target=" + target.width + "x" + target.height + " large=" + largeCandidateConsidered);
 			}
 			if (best == null) { retryOrFinish(context, manager, tag, id, request, "file_not_ready"); return; }
@@ -394,6 +467,11 @@ final class ImagePreviewLoader {
 						+ " fileChanged=" + (best.file.length() != best.size || best.file.lastModified() != best.modified));
 				retryOrFinish(context, manager, tag, id, request, "decode_or_file_changed"); return;
 			}
+			if (request.cancelled || pending.get(request.key) != request) {
+				bitmap.recycle();
+				wxgfCache.close(request.cacheOwner);
+				return;
+			}
 			wxgfCache.close(request.cacheOwner);
 			request.publishing = true;
 			claimed.put(event.key, request.token);
@@ -401,12 +479,15 @@ final class ImagePreviewLoader {
 			if (BuildConfig.DEBUG) {
 				ImagePreviewPolicy.Size planned = ImagePreviewPolicy.decodeSize(best.width, best.height);
 				int sample = ImagePreviewPolicy.sampleSize(best.width, best.height, planned.width, planned.height);
-				log("decoded", "request=" + request.token + " source=message_event scans=0 mime=" + best.mime
+				log("decoded", "request=" + request.token + " source=message_event mime=" + best.mime
 						+ " quality=" + best.quality + " sourceSize=" + best.width + "x" + best.height + " sample=" + sample
 						+ " output=" + bitmap.getWidth() + "x" + bitmap.getHeight()
 						+ " bytes=" + bitmap.getAllocationByteCount() + " elapsedMs=" + (SystemClock.elapsedRealtime() - request.started));
 			}
-			main.post(() -> publish(context, manager, tag, id, request, bitmap));
+			if (!main.post(() -> publish(context, manager, tag, id, request, bitmap))) {
+				bitmap.recycle();
+				finish(request, "main_post_failed");
+			}
 		} catch (Exception | OutOfMemoryError failure) { finish(request, failure.getClass().getSimpleName()); }
 	}
 
@@ -417,22 +498,31 @@ final class ImagePreviewLoader {
 			String resolved;
 			try { resolved = events.resolvePath(path.value); }
 			catch (Exception failure) {
-				candidateLog(request, path, "resolve_error=" + failure.getClass().getSimpleName());
+				if (diagnostics != null) diagnostics.candidateLog(request, path, "resolve_error=" + failure.getClass().getSimpleName());
 				if (!request.pathFailureLogged) {
 					request.pathFailureLogged = true;
-					log("candidate_error", "request=" + request.token + " type=" + failure.getClass().getSimpleName());
+					if (BuildConfig.DEBUG) log("candidate_error", "request=" + request.token + " type=" + failure.getClass().getSimpleName());
 				}
 				continue;
 			}
-			if (resolved == null) { candidateLog(request, path, "reason=resolved_null"); continue; }
-			if (!resolvedPaths.add(resolved)) { candidateLog(request, path, "reason=duplicate_resolved_path"); continue; }
+			if (resolved == null) {
+				if (diagnostics != null) diagnostics.candidateLog(request, path, "reason=resolved_null");
+				continue;
+			}
+			if (!resolvedPaths.add(resolved)) {
+				if (diagnostics != null) diagnostics.candidateLog(request, path, "reason=duplicate_resolved_path");
+				continue;
+			}
 			File file = new File(resolved);
-			if (!file.isAbsolute()) { candidateLog(request, path, "reason=not_absolute"); continue; }
+			if (!file.isAbsolute()) {
+				if (diagnostics != null) diagnostics.candidateLog(request, path, "reason=not_absolute");
+				continue;
+			}
 			long size = file.length(), modified = file.lastModified();
-			String fileState = BuildConfig.DEBUG ? "exists=" + file.exists() + " regular=" + file.isFile()
+			String fileState = diagnostics != null ? "exists=" + file.exists() + " regular=" + file.isFile()
 					+ " readable=" + file.canRead() + " bytes=" + size : "";
 			if (size <= 0 || size > MAX_SOURCE_BYTES || !file.isFile() || !file.canRead()) {
-				if (BuildConfig.DEBUG) candidateLog(request, path, "reason=file_unavailable " + fileState);
+				if (diagnostics != null) diagnostics.candidateLog(request, path, "reason=file_unavailable " + fileState);
 				continue;
 			}
 			Candidate candidate = wxgfCache.get(request.cacheOwner, file, size, modified);
@@ -443,7 +533,7 @@ final class ImagePreviewLoader {
 					decodedBytes = largePreview.decodeWxgf(file, size, modified);
 					if (decodedBytes != null) options = bounds(decodedBytes);
 				}
-				if (BuildConfig.DEBUG) candidateLog(request, path, fileState + " source=" + options.outWidth + "x" + options.outHeight
+				if (diagnostics != null) diagnostics.candidateLog(request, path, fileState + " source=" + options.outWidth + "x" + options.outHeight
 						+ " mime=" + options.outMimeType + " wxgf=" + (decodedBytes != null));
 				if (options.outWidth <= 0 || options.outHeight <= 0 || options.outMimeType == null
 						|| !options.outMimeType.startsWith("image/")) continue;
@@ -461,73 +551,6 @@ final class ImagePreviewLoader {
 		return scan;
 	}
 
-	/** Debug-only observation outlives preview resolution, but cannot publish or initiate downloads. */
-	private synchronized void startProbe(Request request) {
-		if (!BuildConfig.DEBUG || !BuildConfig.IMAGE_DIAGNOSTICS || request.probeStarted
-				|| pending.get(request.key) != request) return;
-		request.probeStarted = true;
-		if (probes.size() >= 8 || worker.getQueue().size() >= 16) return;
-		probes.put(request.token, request);
-		worker.schedule(() -> probe(request), 2, TimeUnit.SECONDS);
-	}
-
-	private void probe(Request request) {
-		if (!BuildConfig.DEBUG || probes.get(request.token) != request) return;
-		long now = SystemClock.elapsedRealtime();
-		if (now - request.started >= 120000) {
-			probes.remove(request.token);
-			log("probe_finished", "request=" + request.token);
-			return;
-		}
-		try {
-			ImageEventIndex.Entry event = events.index.get(request.eventKey, now);
-			if (event != null) request.probePaths = event.paths;
-			for (ImageEventIndex.Path path : request.probePaths) {
-				if (!request.probeStates.containsKey(path.value) && request.probeStates.size() >= 64) continue;
-				String resolved = events.resolvePath(path.value);
-				String state = "quality=" + path.quality + " resolved=" + (resolved != null);
-				if (resolved != null) {
-					File file = new File(resolved);
-					if (!file.isAbsolute()) continue;
-					long bytes = file.length();
-					state += " exists=" + file.exists() + " readable=" + file.canRead() + " bytes=" + bytes;
-					if (file.isFile() && file.canRead() && bytes > 0 && bytes <= MAX_SOURCE_BYTES) {
-						BitmapFactory.Options info = bounds(file);
-						state += " source=" + info.outWidth + "x" + info.outHeight;
-					}
-				}
-				String previous = request.probeStates.put(path.value, state);
-				if (!state.equals(previous)) {
-					int candidate = new ArrayList<>(request.probeStates.keySet()).indexOf(path.value) + 1;
-					log("path_probe", "request=" + request.token + " candidate=" + candidate + " " + state
-							+ " elapsedMs=" + (now - request.started));
-				}
-			}
-		} catch (Exception failure) {
-			log("probe_failed", "request=" + request.token + " type=" + failure.getClass().getSimpleName());
-			probes.remove(request.token);
-			return;
-		}
-		if (worker.getQueue().size() >= 16) { probes.remove(request.token); return; }
-		if (probes.get(request.token) != request) return;
-		worker.schedule(() -> probe(request), Math.min(2000, 120000 - (now - request.started)), TimeUnit.MILLISECONDS);
-	}
-
-	/** Request-local numeric IDs correlate candidates without exposing paths. Log only state changes. */
-	private static void candidateLog(Request request, ImageEventIndex.Path path, String state) {
-		if (!BuildConfig.DEBUG) return;
-		Integer id = request.candidateIds.get(path.value);
-		if (id == null) {
-			if (request.candidateIds.size() >= 64) return;
-			id = request.candidateIds.size() + 1;
-			request.candidateIds.put(path.value, id);
-		}
-		String detail = "quality=" + path.quality + " " + state;
-		if (detail.equals(request.candidateStates.put(id, detail))) return;
-		log("candidate", "request=" + request.token + " candidate=" + id + " " + detail
-				+ " elapsedMs=" + (SystemClock.elapsedRealtime() - request.started));
-	}
-
 	private void retryOrFinish(Context context, NotificationManager manager, String tag, int id, Request request, String reason) {
 		if (!retry(context, manager, tag, id, request, reason)) finish(request, reason);
 	}
@@ -535,12 +558,15 @@ final class ImagePreviewLoader {
 	private boolean retry(Context context, NotificationManager manager, String tag, int id, Request request, String reason) {
 		long elapsed = SystemClock.elapsedRealtime() - request.started;
 		long remaining = request.deadline - SystemClock.elapsedRealtime();
-		if (remaining <= 0 || pending.get(request.key) != request) return false;
+		if (remaining <= 0 || request.cancelled || pending.get(request.key) != request) return false;
 		request.attempts++;
-		if (request.attempts == 1) log("retry", "request=" + request.token + " reason=" + reason);
-		long delay = Math.min(remaining, elapsed < 1000 ? 100 : 500);
+		if (request.attempts == 1 && BuildConfig.DEBUG) log("retry", "request=" + request.token + " reason=" + reason);
+		// While an active normal-image download is in flight, its callback wakes resolve() directly.
+		long delay = request.largeDownloadInFlight
+				? Math.min(remaining, 500)
+				: Math.min(remaining, elapsed < 1000 ? 100 : 500);
 		try {
-			request.future = worker.schedule(() -> resolve(context, manager, tag, id, request), delay, TimeUnit.MILLISECONDS);
+			request.setFuture(worker.schedule(() -> resolve(context, manager, tag, id, request), delay, TimeUnit.MILLISECONDS));
 			return true;
 		} catch (RejectedExecutionException overloaded) {
 			finish(request, "queue_full");
@@ -550,9 +576,11 @@ final class ImagePreviewLoader {
 
 	private void finish(Request request, String reason) {
 		pending.remove(request.key, request);
+		request.cancelFuture();
+		request.reattachRetries.cancel();
 		wxgfCache.close(request.cacheOwner);
 		largePreview.cancel(request.token);
-		log("fallback", "request=" + request.token + " reason=" + reason + " scans=0");
+		if (BuildConfig.DEBUG) log("fallback", "request=" + request.token + " reason=" + reason);
 	}
 
 	private static BitmapFactory.Options bounds(File file) {
@@ -610,7 +638,12 @@ final class ImagePreviewLoader {
 	}
 
 	private void publish(Context context, NotificationManager manager, String tag, int id, Request request, Bitmap bitmap) {
+		boolean stored = false;
 		try {
+			if (request.cancelled || pending.get(request.key) != request) {
+				if (BuildConfig.DEBUG) log("discarded", "request=" + request.token + " reason=cancelled_before_publish");
+				return;
+			}
 			Notification current = null;
 			boolean notificationExists = false;
 			long activeToken = 0;
@@ -619,27 +652,45 @@ final class ImagePreviewLoader {
 				notificationExists = true;
 				Notification candidate = active.getNotification();
 				activeToken = candidate.extras.getLong(TOKEN);
-				if (ImageCandidateSelector.matchesRequest(request.token, activeToken)) current = candidate;
+				if (matchesRequest(request.token, activeToken)) current = candidate;
 				break;
 			}
-			if (current == null || pending.get(request.key) != request) {
-				bitmap.recycle();
-				log("discarded", "request=" + request.token + " reason=notification_removed_or_replaced"
+			boolean stillActive;
+			synchronized (this) {
+				stillActive = !request.cancelled && pending.get(request.key) == request;
+			}
+			if (current == null || !stillActive) {
+				if (BuildConfig.DEBUG) log("discarded", "request=" + request.token + " reason=notification_removed_or_replaced"
 						+ " notificationExists=" + notificationExists + " activeToken=" + activeToken
-						+ " pendingMatches=" + (pending.get(request.key) == request));
+						+ " pendingMatches=" + stillActive);
 				return;
 			}
 			Notification result = buildPreviewNotification(context, XposedBridge.getModuleApplicationInfo(), current, bitmap, request.token,
-					request.identity == null ? 0 : request.identity.serverId);
+					request.identity == null ? 0 : request.identity.serverId());
+			synchronized (this) {
+				stillActive = !request.cancelled && pending.get(request.key) == request;
+			}
+			if (!stillActive) {
+				if (BuildConfig.DEBUG) log("discarded", "request=" + request.token + " reason=cancelled_before_notify");
+				return;
+			}
 			manager.notify(tag, id, result);
-			log("published", "request=" + request.token + " style=FitStart actions="
+			if (BuildConfig.DEBUG) log("published", "request=" + request.token + " style=FitStart actions="
 					+ (result.actions == null ? 0 : result.actions.length) + " picture=" + pictureSize(result));
-			previews.put(request.key, new Preview(request, bitmap, SystemClock.elapsedRealtime()));
-			prunePreviews(SystemClock.elapsedRealtime());
-			main.postDelayed(() -> prunePreviews(SystemClock.elapsedRealtime()), PREVIEW_KEEP_MS);
+			synchronized (this) {
+				if (!request.cancelled && pending.get(request.key) == request) {
+					pending.remove(request.key, request);
+					long now = SystemClock.elapsedRealtime();
+					previews.put(request.key, new Preview(request, bitmap, now));
+					prunePreviews(now);
+					stored = true;
+				}
+			}
+			if (stored) main.postDelayed(() -> prunePreviews(SystemClock.elapsedRealtime()), PREVIEW_KEEP_MS);
 		} catch (Exception failure) {
-			log("publish_failed", "request=" + request.token + " type=" + failure.getClass().getSimpleName());
+			if (BuildConfig.DEBUG) log("publish_failed", "request=" + request.token + " type=" + failure.getClass().getSimpleName());
 		} finally {
+			if (!stored && !bitmap.isRecycled()) bitmap.recycle();
 			pending.remove(request.key, request);
 			wxgfCache.close(request.cacheOwner);
 			largePreview.cancel(request.token);
@@ -652,8 +703,8 @@ final class ImagePreviewLoader {
 	}
 
 	static Notification buildPreviewNotification(Context context, ApplicationInfo moduleInfo, Notification current, Bitmap bitmap, long token) {
-		ImageNotificationIdentity identity = notificationIdentity(current);
-		return buildPreviewNotification(context, moduleInfo, current, bitmap, token, identity == null ? 0 : identity.serverId);
+		Identity identity = notificationIdentity(current);
+		return buildPreviewNotification(context, moduleInfo, current, bitmap, token, identity == null ? 0 : identity.serverId());
 	}
 
 	static Notification buildPreviewNotification(Context context, ApplicationInfo moduleInfo, Notification current, Bitmap bitmap,
@@ -664,7 +715,7 @@ final class ImagePreviewLoader {
 			builder.setCustomBigContentView(null);
 		} else {
 			// The notification belongs to WeChat, but these layout resources belong to the installed module.
-			RemoteViews expanded = ImagePreviewRemoteViews.create(moduleInfo, R.layout.wechat_image_preview);
+			RemoteViews expanded = ImagePreviewPresentation.createModuleViews(moduleInfo, R.layout.wechat_image_preview);
 			expanded.setTextViewText(R.id.wechat_preview_title, current.extras.getCharSequence(Notification.EXTRA_TITLE));
 			expanded.setImageViewBitmap(R.id.wechat_preview_image, bitmap);
 			builder.setStyle(new Notification.DecoratedCustomViewStyle()).setCustomBigContentView(expanded);
@@ -683,22 +734,25 @@ final class ImagePreviewLoader {
 
 	private void reattach(Context context, NotificationManager manager, String tag, int id, Preview preview) {
 		Notification current = active(manager, tag, id);
-		if (current == null || isPreview(current) || current.extras.getLong(TOKEN) != preview.request.token
+		if (preview.request.cancelled || current == null || isPreview(current) || current.extras.getLong(TOKEN) != preview.request.token
 				|| previews.get(id + ":" + tag) != preview
 				|| SystemClock.elapsedRealtime() - preview.publishedAt >= PREVIEW_KEEP_MS) return;
 		try {
 			Notification result = buildPreviewNotification(context, XposedBridge.getModuleApplicationInfo(), current, preview.bitmap,
-					preview.request.token, preview.request.identity == null ? 0 : preview.request.identity.serverId);
+					preview.request.token, preview.request.identity == null ? 0 : preview.request.identity.serverId());
 			manager.notify(tag, id, result);
-			log("reattached", "request=" + preview.request.token + " id=" + id + " style=FitStart");
+			if (BuildConfig.DEBUG) log("reattached", "request=" + preview.request.token + " id=" + id + " style=FitStart");
 		} catch (Exception failure) {
-			log("reattach_failed", "request=" + preview.request.token + " type=" + failure.getClass().getSimpleName());
+			if (BuildConfig.DEBUG) log("reattach_failed", "request=" + preview.request.token + " type=" + failure.getClass().getSimpleName());
 		}
 	}
 
 	private synchronized void prunePreviews(long now) {
-		for (Map.Entry<String, Preview> entry : previews.entrySet())
-			if (now - entry.getValue().publishedAt >= PREVIEW_KEEP_MS) previews.remove(entry.getKey(), entry.getValue());
+		for (Map.Entry<String, Preview> entry : previews.entrySet()) {
+			Preview preview = entry.getValue();
+			if (now - preview.publishedAt >= PREVIEW_KEEP_MS && previews.remove(entry.getKey(), preview))
+				preview.request.reattachRetries.cancel();
+		}
 		long bytes = 0;
 		for (Preview preview : previews.values()) bytes += preview.bytes;
 		while (previews.size() > PREVIEW_CACHE || bytes > PREVIEW_CACHE_BYTES) {
@@ -708,7 +762,10 @@ final class ImagePreviewLoader {
 				if (entry.getValue().publishedAt < oldestTime) { oldestTime = entry.getValue().publishedAt; oldest = entry.getKey(); }
 			if (oldest == null) return;
 			Preview removed = previews.remove(oldest);
-			if (removed != null) bytes -= removed.bytes;
+			if (removed != null) {
+				removed.request.reattachRetries.cancel();
+				bytes -= removed.bytes;
+			}
 		}
 	}
 
@@ -782,17 +839,122 @@ final class ImagePreviewLoader {
 		}
 	}
 
+	/** Debug-only 120s diagnostic probe and candidate logger; never allocated in Release builds. */
+	private static final class Diagnostics {
+		static final class State {
+			List<ImageEventIndex.Path> probePaths;
+			boolean probeStarted;
+			final Map<String, String> probeStates = new LinkedHashMap<>();
+			final Map<String, Integer> candidateIds = new LinkedHashMap<>();
+			final Map<Integer, String> candidateStates = new LinkedHashMap<>();
+		}
+
+		private final WeChatImageEvents events;
+		private final Map<String, Request> pending;
+		private final ScheduledThreadPoolExecutor worker;
+		private final Map<Long, Request> probes = new ConcurrentHashMap<>();
+
+		Diagnostics(WeChatImageEvents events, Map<String, Request> pending, ScheduledThreadPoolExecutor worker) {
+			this.events = events;
+			this.pending = pending;
+			this.worker = worker;
+		}
+
+		private static State state(Request request) {
+			State state = request.diagnostics;
+			if (state == null) request.diagnostics = state = new State();
+			return state;
+		}
+
+		void remove(long token) { probes.remove(token); }
+
+		void removeByKey(String key) { probes.values().removeIf(probe -> probe.key.equals(key)); }
+
+		void removeRead(String prefix, long readToken) {
+			probes.entrySet().removeIf(entry -> entry.getValue().key.startsWith(prefix)
+					&& entry.getValue().notificationToken != 0 && entry.getValue().notificationToken <= readToken);
+		}
+
+		/** Observation outlives preview resolution, but cannot publish or initiate downloads. */
+		synchronized void startProbe(Request request, List<ImageEventIndex.Path> paths) {
+			State state = state(request);
+			state.probePaths = paths;
+			if (state.probeStarted || request.cancelled || pending.get(request.key) != request) return;
+			state.probeStarted = true;
+			if (probes.size() >= 8 || worker.getQueue().size() >= 16) return;
+			probes.put(request.token, request);
+			worker.schedule(() -> probe(request), 2, TimeUnit.SECONDS);
+		}
+
+		private void probe(Request request) {
+			if (!BuildConfig.DEBUG || request.cancelled || probes.get(request.token) != request) return;
+			long now = SystemClock.elapsedRealtime();
+			if (now - request.started >= 120000) {
+				probes.remove(request.token);
+				log("probe_finished", "request=" + request.token);
+				return;
+			}
+			try {
+				State state = state(request);
+				ImageEventIndex.Entry event = events.index.get(request.eventKey, now);
+				if (event != null) state.probePaths = event.paths;
+				if (state.probePaths != null) {
+					for (ImageEventIndex.Path path : state.probePaths) {
+						if (!state.probeStates.containsKey(path.value) && state.probeStates.size() >= 64) continue;
+						String resolved = events.resolvePath(path.value);
+						String detail = "quality=" + path.quality + " resolved=" + (resolved != null);
+						if (resolved != null) {
+							File file = new File(resolved);
+							if (!file.isAbsolute()) continue;
+							long bytes = file.length();
+							detail += " exists=" + file.exists() + " readable=" + file.canRead() + " bytes=" + bytes;
+							if (file.isFile() && file.canRead() && bytes > 0 && bytes <= MAX_SOURCE_BYTES) {
+								BitmapFactory.Options info = bounds(file);
+								detail += " source=" + info.outWidth + "x" + info.outHeight;
+							}
+						}
+						String previous = state.probeStates.put(path.value, detail);
+						if (!detail.equals(previous)) {
+							int candidate = new ArrayList<>(state.probeStates.keySet()).indexOf(path.value) + 1;
+							log("path_probe", "request=" + request.token + " candidate=" + candidate + " " + detail
+									+ " elapsedMs=" + (now - request.started));
+						}
+					}
+				}
+			} catch (Exception failure) {
+				log("probe_failed", "request=" + request.token + " type=" + failure.getClass().getSimpleName());
+				probes.remove(request.token);
+				return;
+			}
+			if (worker.getQueue().size() >= 16) { probes.remove(request.token); return; }
+			if (request.cancelled || probes.get(request.token) != request) return;
+			worker.schedule(() -> probe(request), Math.min(2000, 120000 - (now - request.started)), TimeUnit.MILLISECONDS);
+		}
+
+		/** Request-local numeric IDs correlate candidates without exposing paths. Log only state changes. */
+		void candidateLog(Request request, ImageEventIndex.Path path, String detailState) {
+			State state = state(request);
+			Integer id = state.candidateIds.get(path.value);
+			if (id == null) {
+				if (state.candidateIds.size() >= 64) return;
+				id = state.candidateIds.size() + 1;
+				state.candidateIds.put(path.value, id);
+			}
+			String detail = "quality=" + path.quality + " " + detailState;
+			if (detail.equals(state.candidateStates.put(id, detail))) return;
+			log("candidate", "request=" + request.token + " candidate=" + id + " " + detail
+					+ " elapsedMs=" + (SystemClock.elapsedRealtime() - request.started));
+		}
+	}
+
 	private static final class Request {
+		private static final AtomicLong SEQUENCE = new AtomicLong(System.nanoTime());
 		final CandidateCache.Owner cacheOwner = new CandidateCache.Owner();
 		final ReattachRetries reattachRetries = new ReattachRetries();
-		final ImageNotificationIdentity identity;
+		final Identity identity;
 		final List<String> messages;
 		volatile String eventKey;
-		List<ImageEventIndex.Path> probePaths;
-		boolean probeStarted;
-		final Map<String, String> probeStates = new LinkedHashMap<>();
-		final Map<String, Integer> candidateIds = new LinkedHashMap<>();
-		final Map<Integer, String> candidateStates = new LinkedHashMap<>();
+		Diagnostics.State diagnostics;
 		final String key;
 		private final TalkerSource talkerSource;
 		final long token = SEQUENCE.incrementAndGet(), received = System.currentTimeMillis();
@@ -802,15 +964,16 @@ final class ImagePreviewLoader {
 		long deadline;
 		int attempts;
 		boolean diagnosed, pathFailureLogged;
-		boolean largeLookupLogged, largeSubmitAttempted, largeDownloadComplete, publishing;
+		boolean largeLookupLogged, largeSubmitAttempted;
+		volatile boolean largeDownloadInFlight, largeDownloadComplete, publishing, cancelled;
 		long largeNextLookupAt;
 		WeChatImageDownloader.BaseRow largeRow;
 		volatile List<ImageEventIndex.Path> largePaths;
 		volatile String resolvedTalker;
-		volatile ScheduledFuture<?> future;
+		private ScheduledFuture<?> future;
 		final CharSequence title, text;
 		Request(String key, TalkerSource talkerSource, Notification n, List<String> messages, int waitMillis,
-				ImageNotificationIdentity identity) {
+				Identity identity) {
 			this.identity = identity;
 			this.waitMillis = waitMillis;
 			deadline = started + waitMillis;
@@ -823,5 +986,37 @@ final class ImagePreviewLoader {
 			text = n.extras.getCharSequence(Notification.EXTRA_TEXT);
 		}
 		String talker() { return talkerSource == null ? null : talkerSource.talker(); }
+
+		void setFuture(ScheduledFuture<?> next) {
+			ScheduledFuture<?> previous;
+			synchronized (this) {
+				if (cancelled) {
+					if (next != null) next.cancel(false);
+					return;
+				}
+				previous = future;
+				future = next;
+			}
+			if (previous != null && previous != next) previous.cancel(false);
+		}
+
+		void cancelFuture() {
+			ScheduledFuture<?> previous;
+			synchronized (this) {
+				previous = future;
+				future = null;
+			}
+			if (previous != null) previous.cancel(false);
+		}
+
+		void markCancelled() {
+			ScheduledFuture<?> previous;
+			synchronized (this) {
+				cancelled = true;
+				previous = future;
+				future = null;
+			}
+			if (previous != null) previous.cancel(false);
+		}
 	}
 }

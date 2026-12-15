@@ -24,6 +24,7 @@ public class RecallHistoryTest {
     @Test public void systemPromptFormatDoesNotMatchOrdinaryProse() {
         assertTrue(RecallHistory.isPrompt("撤回一条消息"));
         assertTrue(RecallHistory.isPrompt("[2条]\"Alice\" 撤回了一条消息"));
+        assertTrue(RecallHistory.isPrompt("[2則]\"Alice\" 撤回了一条消息"));
         assertTrue(RecallHistory.isPrompt("“Bob”撤回了一条消息"));
         assertTrue(RecallHistory.isPrompt("你撤回了一条消息"));
         assertFalse(RecallHistory.isPrompt("Alice: 撤回了一条消息"));

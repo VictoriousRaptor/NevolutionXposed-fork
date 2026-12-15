@@ -86,7 +86,7 @@ final class NotificationMarkdown {
         if (cleaned == null || metadata == null
                 || !WeChatDecorator.WECHAT_PACKAGE.equals(metadata.getString(OWNER))) return cleaned;
         CharSequence raw = metadata.getCharSequence(RAW_TEXT);
-        if (raw == null) return cleaned;
+        if (raw == null || !containsCodeOrHeading(raw)) return cleaned;
         InlineMarkdown.Result parsed = InlineMarkdown.parse(raw.toString());
         if (parsed.limited || !TextUtils.equals(cleaned, parsed.text)) return cleaned;
         SpannableStringBuilder output = null;
@@ -114,6 +114,14 @@ final class NotificationMarkdown {
             if (!background) output.setSpan(new BackgroundColorSpan(CODE_BACKGROUND), range.start, range.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return output == null ? cleaned : output;
+    }
+
+    private static boolean containsCodeOrHeading(CharSequence text) {
+        for (int i = 0, length = text.length(); i < length; i++) {
+            char c = text.charAt(i);
+            if (c == '`' || c == '#') return true;
+        }
+        return false;
     }
 
     private static boolean hasTypeface(CharSequence text, InlineMarkdown.Range range, String family) {

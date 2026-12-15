@@ -75,7 +75,6 @@ final class Plan123Instrumentation {
         Conversation c = conversation(false);
         Notification n = normalize(c, raw(context, "A", 100, 1), null);
         Message legacy = new Message("legacy self", 150, (Person) null);
-        legacy.getExtras().putString(NotificationMessages.REPLY_ID, "synthetic-legacy-reply");
         legacy.getExtras().putLong(NotificationMessages.SERVER_ID, 2);
         MessagingStyle style = new MessagingStyle(new Person.Builder().setName("Synthetic self").build());
         for (Message message : NotificationMessages.rebuild(c, n, Collections.emptyList())) style.addMessage(message);
@@ -662,14 +661,13 @@ final class Plan123Instrumentation {
         });
         try {
             Intent proxy = new Intent().setData(android.net.Uri.fromParts("id", "804", null))
-                    .putExtra("pending_intent", nativeReply).putExtra("result_key", "native-key")
-                    .putExtra("reply_prefix", "@Bob\u2005");
+                    .putExtra("pending_intent", nativeReply).putExtra("result_key", "native-key");
             Bundle results = new Bundle(); results.putCharSequence("native-key", "hello");
             RemoteInput.addResultsToIntent(new RemoteInput[]{new RemoteInput.Builder("native-key").build()}, proxy, results);
             java.lang.reflect.Field field = MessagingBuilder.class.getDeclaredField("mReplyReceiver"); field.setAccessible(true);
             ((BroadcastReceiver) field.get(builder)).onReceive(context, proxy);
             check(forwarded.await(5, TimeUnit.SECONDS), "native results not forwarded");
-            check("@Bob\u2005hello".contentEquals(received[0].getCharSequence("native-key")), "mention prefix/result key lost");
+            check("hello".contentEquals(received[0].getCharSequence("native-key")), "result key or reply text lost");
             texts(conversation, history);
             check(history.extras.getCharSequenceArray(Notification.EXTRA_REMOTE_INPUT_HISTORY) == null,
                     "successful dispatch wrote local reply text");

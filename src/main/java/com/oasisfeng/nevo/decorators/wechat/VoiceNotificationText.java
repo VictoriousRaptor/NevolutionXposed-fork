@@ -20,8 +20,7 @@ final class VoiceNotificationText {
             if (!(messages[i] instanceof Bundle)) continue;
             Bundle source = (Bundle) messages[i];
             Bundle metadata = source.getBundle("extras");
-            if (metadata == null || metadata.getLong(NotificationMessages.SERVER_ID) != serverId
-                    || metadata.containsKey(NotificationMessages.REPLY_ID)) continue;
+            if (metadata == null || metadata.getLong(NotificationMessages.SERVER_ID) != serverId) continue;
             CharSequence original = metadata.getCharSequence(ORIGINAL);
             if (original == null) original = NotificationMarkdown.originalMessageText(source);
             if (original == null) continue;

@@ -33,6 +33,32 @@ public class WeChatRecallEventsProfileTest {
                 select77(build, true).kind);
     }
 
+    @Test public void sameIdsInOtherConversationsAreIndependent() {
+        WeChatRecallEvents.RecallIndex index = new WeChatRecallEvents.RecallIndex();
+        index.add("peer", 7);
+        assertArrayEquals(new long[]{7}, index.ids("peer"));
+        assertEquals(0, index.ids("group").length);
+        index.add("group", 8);
+        assertArrayEquals(new long[]{8}, index.ids("group"));
+    }
+
+    @Test public void boundedIndexRetainsRecentlyRecalledConversation() {
+        WeChatRecallEvents.RecallIndex index = new WeChatRecallEvents.RecallIndex();
+        for (int i = 0; i < 64; i++) index.add("peer" + i, i + 1);
+        index.add("peer0", 200); index.add("peer64", 65);
+        assertArrayEquals(new long[]{1, 200}, index.ids("peer0"));
+        assertEquals(0, index.ids("peer1").length);
+    }
+
+    @Test public void profileRequiresExactVersionAndCode() {
+        assertNotNull(WeChatRecallEvents.messageClass("8.0.72", 3085));
+        assertNotNull(WeChatRecallEvents.messageClass("8.0.78", 3180));
+        assertNotNull(WeChatRecallEvents.messageClass("8.0.77", 3160));
+        assertNotNull(WeChatRecallEvents.messageClass("8.0.77", 3141));
+        assertNull(WeChatRecallEvents.messageClass("8.0.77", 3180));
+        assertNull(WeChatRecallEvents.messageClass("8.0.78", 3181));
+    }
+
     @Test public void secondHookFailureLeavesBothCallbacksInertEvenAfterRetry() throws Exception {
         Map<String, Class<?>> classes = new HashMap<>();
         classes.put("com.tencent.mm.booter.notification.NotificationItem", NotificationItem.class);

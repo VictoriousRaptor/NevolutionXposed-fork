@@ -20,12 +20,23 @@ public class XposedHelpersTest {
 		assertEquals(Parent.class, method.getDeclaringClass());
 	}
 
-	@Test public void bestMatchHandlesBoxingAndInheritance() {
-		Method primitive = XposedHelpers.findMethodBestMatch(Child.class, "number", Integer.class);
-		Method inherited = XposedHelpers.findMethodBestMatch(Child.class, "inherited", String.class);
+	@Test public void setObjectFieldUpdatesInheritedField() {
+		Child child = new Child();
 
-		assertEquals(int.class, primitive.getParameterTypes()[0]);
-		assertEquals(Parent.class, inherited.getDeclaringClass());
+		XposedHelpers.setObjectField(child, "tag", "first");
+		assertEquals("first", child.tag());
+		XposedHelpers.setObjectField(child, "tag", "second");
+		assertEquals("second", child.tag());
+	}
+
+	@Test public void additionalFieldsUseIdentityNotEquals() {
+		String first = new String("equal");
+		String second = new String("equal");
+
+		XposedHelpers.setAdditionalInstanceField(first, "key", "one");
+		XposedHelpers.setAdditionalInstanceField(second, "key", "two");
+		assertEquals("one", XposedHelpers.getAdditionalInstanceField(first, "key"));
+		assertEquals("two", XposedHelpers.getAdditionalInstanceField(second, "key"));
 	}
 
 	@Test public void additionalFieldsAreIsolatedAndRemovable() {
@@ -68,10 +79,10 @@ public class XposedHelpersTest {
 	}
 
 	private static class Parent {
+		private String tag;
+		String tag() { return tag; }
 		@SuppressWarnings("unused") private void inherited(String value) {}
 	}
 
-	private static final class Child extends Parent {
-		@SuppressWarnings("unused") private void number(int value) {}
-	}
+	private static final class Child extends Parent {}
 }

@@ -2,8 +2,9 @@ package com.oasisfeng.nevo.xposed;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.preference.PreferenceManager;
 import android.util.Log;
+
+import androidx.preference.PreferenceManager;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -11,23 +12,17 @@ import java.util.Map;
 import io.github.libxposed.service.XposedService;
 import com.oasisfeng.nevo.decorators.wechat.ImagePreviewPolicy;
 
-@SuppressWarnings("deprecation")
 final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenceChangeListener {
 	static final String GROUP = "settings";
-	private static final String SCHEMA_VERSION_KEY = "settings_schema_version";
+	static final String SCHEMA_VERSION_KEY = "settings_schema_version";
 	static final int CURRENT_SCHEMA_VERSION = 15;
 	static final String KEY_ENABLED = "WeChatDecorator.enabled";
 	static final String KEY_VOICE_TRANSCRIBE = "WeChatDecorator.voice_auto_transcribe";
 	static final String KEY_PHYSICAL_KEYBOARD_ENTER_IME = "WeChatDecorator.physical_keyboard_enter_ime";
 	static final String KEY_CLAWBOT_FORWARD = "WeChatDecorator.clawbot_forward";
-	/** Key of the removed MIUI decorator; purged from local and remote storage on migration. */
-	private static final String OBSOLETE_MIUI_KEY = "MIUIDecorator.enabled";
-	private static final String OBSOLETE_MEDIA_KEY = "MediaDecorator.enabled";
-	private static final String OBSOLETE_APP_NAME_KEY = "WeChatDecorator.hide_expanded_app_name";
 	static final String KEY_IMAGE_PREVIEW = "WeChatDecorator.image_preview";
 	static final String KEY_IMAGE_PREVIEW_LARGE = "WeChatDecorator.image_preview_large";
 	static final String KEY_MARKDOWN = "WeChatDecorator.markdown";
-	private static final String OBSOLETE_LAST_REPLY_KEY = "WeChatDecorator.show_last_reply";
 	static final String KEY_PRESERVE_EMOJI = "WeChatDecorator.preserve_emoji";
 	static final String[] BOOLEAN_KEYS = {
 			KEY_ENABLED,
@@ -39,28 +34,30 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 			KEY_PHYSICAL_KEYBOARD_ENTER_IME,
 			KEY_CLAWBOT_FORWARD
 	};
+	/** Removed preferences purged from local and remote storage on migration. */
 	private static final String[] OBSOLETE_KEYS = {
 			"WeChatDecorator.miui_fix",
-			OBSOLETE_MIUI_KEY,
-			OBSOLETE_MEDIA_KEY,
-			OBSOLETE_APP_NAME_KEY,
-			OBSOLETE_LAST_REPLY_KEY
+			"MIUIDecorator.enabled",
+			"MediaDecorator.enabled",
+			"WeChatDecorator.hide_expanded_app_name",
+			"WeChatDecorator.show_last_reply"
 	};
 
 	private static final String TAG = "RemotePreferenceStore";
 	private final SharedPreferences local;
-	private volatile XposedService service;
+	private XposedService service;
 
 	RemotePreferenceStore(Context context) {
 		Context storage = context.createDeviceProtectedStorageContext();
 		local = PreferenceManager.getDefaultSharedPreferences(storage);
-		initializeLocalDefaults();
+		initializeLocalDefaults(local);
 		local.registerOnSharedPreferenceChangeListener(this);
 	}
 
-	private void initializeLocalDefaults() {
+	static void initializeLocalDefaults(SharedPreferences local) {
 		int schemaVersion = local.getInt(SCHEMA_VERSION_KEY, 0);
 		if (schemaVersion >= CURRENT_SCHEMA_VERSION) return;
+		if (schemaVersion == 0 && !hasStoredPreferences(local)) return;
 		Map<String, Boolean> values = migratedLocalValues(readKnownBooleans(local), schemaVersion);
 		SharedPreferences.Editor editor = local.edit();
 		for (Map.Entry<String, Boolean> entry : values.entrySet())
@@ -68,6 +65,12 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 		removeObsoleteKeys(editor);
 		editor.putInt(SCHEMA_VERSION_KEY, CURRENT_SCHEMA_VERSION);
 		editor.apply();
+	}
+
+	private static boolean hasStoredPreferences(SharedPreferences preferences) {
+		for (String key : BOOLEAN_KEYS) if (preferences.contains(key)) return true;
+		for (String key : OBSOLETE_KEYS) if (preferences.contains(key)) return true;
+		return preferences.contains(ImagePreviewPolicy.PREF_WAIT_MS);
 	}
 
 	synchronized void bind(XposedService service) {
@@ -83,7 +86,7 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 		if (this.service == service) this.service = null;
 	}
 
-	@Override public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {
+	@Override public synchronized void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {
 		boolean imageWait = ImagePreviewPolicy.PREF_WAIT_MS.equals(key);
 		if (!imageWait && !isBooleanKey(key)) return;
 		XposedService bound = service;
@@ -123,7 +126,7 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 		catch (ClassCastException invalidType) { return null; }
 	}
 
-	private static void synchronize(SharedPreferences local, SharedPreferences remote) {
+	static void synchronize(SharedPreferences local, SharedPreferences remote) {
 		Map<String, Boolean> localValues = readKnownBooleans(local);
 		Map<String, Boolean> remoteValues = readKnownBooleans(remote);
 		Map<String, Boolean> merged = merge(localValues, remoteValues);
@@ -151,11 +154,8 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 	}
 
 	static void applySchemaMigration(Map<String, Boolean> values, int schemaVersion) {
-		values.remove(OBSOLETE_MEDIA_KEY);
-		values.remove(OBSOLETE_APP_NAME_KEY);
-		values.remove(OBSOLETE_LAST_REPLY_KEY);
+		for (String key : OBSOLETE_KEYS) values.remove(key);
 		if (schemaVersion < 2) values.put(KEY_IMAGE_PREVIEW, false);
-		if (schemaVersion < 3) values.remove(OBSOLETE_MIUI_KEY);
 		if (schemaVersion < 4) values.put(KEY_IMAGE_PREVIEW_LARGE, false);
 		if (schemaVersion < 5) values.put(KEY_MARKDOWN, false);
 		if (schemaVersion < 7) values.putIfAbsent(KEY_PRESERVE_EMOJI, false);
@@ -171,6 +171,27 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 
 	static boolean defaultValue(String key) {
 		return KEY_ENABLED.equals(key) || KEY_VOICE_TRANSCRIBE.equals(key);
+	}
+
+	record StartupFlags(boolean notification, boolean markdown, boolean preserveEmoji,
+						boolean clawBot, boolean keyboard) {
+		boolean anyWeChatHook() {
+			return notification || clawBot || keyboard;
+		}
+	}
+
+	static StartupFlags readStartupFlags(SharedPreferences preferences) {
+		boolean notification = readBoolean(preferences, KEY_ENABLED);
+		boolean markdown = notification && readBoolean(preferences, KEY_MARKDOWN);
+		boolean preserveEmoji = notification && readBoolean(preferences, KEY_PRESERVE_EMOJI);
+		boolean clawBot = readBoolean(preferences, KEY_CLAWBOT_FORWARD);
+		boolean keyboard = readBoolean(preferences, KEY_PHYSICAL_KEYBOARD_ENTER_IME);
+		return new StartupFlags(notification, markdown, preserveEmoji, clawBot, keyboard);
+	}
+
+	static boolean readBoolean(SharedPreferences preferences, String key) {
+		boolean fallback = defaultValue(key);
+		return preferences != null ? preferences.getBoolean(key, fallback) : fallback;
 	}
 
 	private static boolean isBooleanKey(String key) {

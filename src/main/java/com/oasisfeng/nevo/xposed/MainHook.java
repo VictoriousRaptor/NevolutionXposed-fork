@@ -1,11 +1,10 @@
 package com.oasisfeng.nevo.xposed;
 
+import android.app.Application;
 import android.app.Notification;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
-import android.app.Application;
 import android.content.Context;
-import android.content.Intent;
+import android.content.SharedPreferences;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.NotificationListenerService.RankingMap;
 import android.service.notification.StatusBarNotification;
@@ -14,135 +13,38 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 
 import java.lang.reflect.Method;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
-import com.oasisfeng.nevo.sdk.HookSupport;
+import com.oasisfeng.nevo.sdk.Decorating;
 import com.oasisfeng.nevo.sdk.NevoDecoratorService;
 import com.oasisfeng.nevo.sdk.NevoDecoratorService.LocalDecorator;
+import com.oasisfeng.nevo.decorators.wechat.NotificationAppearanceHooks;
+import com.oasisfeng.nevo.decorators.wechat.NotificationMarkdownHooks;
 import com.oasisfeng.nevo.decorators.wechat.WeChatClawBotForward;
 import com.oasisfeng.nevo.decorators.wechat.WeChatClawBotSummary;
 import com.oasisfeng.nevo.decorators.wechat.WeChatDecorator;
-import com.oasisfeng.nevo.decorators.wechat.WeChatReplyProfile;
 import com.oasisfeng.nevo.decorators.wechat.WeChatEmojiHooks;
 import com.oasisfeng.nevo.decorators.wechat.WeChatKeyboardHooks;
-import com.oasisfeng.nevo.decorators.wechat.WeChatProfileCache;
 import com.oasisfeng.nevo.decorators.wechat.WeChatProfileSelector;
-import com.oasisfeng.nevo.decorators.wechat.NotificationMarkdownHooks;
-import com.oasisfeng.nevo.decorators.wechat.NotificationAppearanceHooks;
-import com.oasisfeng.nevo.xposed.compat.PackageHookContext;
+import com.oasisfeng.nevo.decorators.wechat.WeChatReplyRuntime;
 import com.oasisfeng.nevo.xposed.compat.XC_MethodHook;
 import com.oasisfeng.nevo.xposed.compat.XposedBridge;
 import com.oasisfeng.nevo.xposed.compat.XposedHelpers;
-import com.oasisfeng.nevo.xposed.BuildConfig;
 
 import io.github.libxposed.api.XposedModule;
 
 /**
  * hook and manupinate notifications.
- * 
+ *
  * @author notXX
  */
 public class MainHook extends XposedModule {
 	private static final String TAG = "MainHook";
-	public static final String WECHAT_AUTO_REPLY_ACTION = WeChatReplyProfile.REPLY_ACTION;
-	public static final String WECHAT_AUTO_REPLY_RESULT_KEY = WeChatReplyProfile.RESULT_KEY;
 
-	private android.content.SharedPreferences pref;
+	private SharedPreferences pref;
 	private String processName;
-	private final NevoDecoratorService wechat = new com.oasisfeng.nevo.decorators.wechat.WeChatDecorator();
-
-	private static volatile Class<?> sMMAutoMessageReplyReceiverClass = null;
-	private static volatile com.oasisfeng.nevo.decorators.wechat.WeChatReplyProfile.Resolved sReplyProfile = null;
-	/** Gate callbacks are inert until the whole batch has been installed. */
-	private static final WeChatReplyProfile.GateBatch sCarModeGates = new WeChatReplyProfile.GateBatch();
-	private static WeChatProfileSelector.Cache sProfileCache;
-	/** A rejected profile is retried, but never more often than this. */
-	private static final long PROFILE_RETRY_INTERVAL_MS = 5_000L;
-	private static volatile long sLastProfileAttempt = 0L;
-	/** Single-use synthetic reply text; expires so a stale reply cannot leak into a later one. */
-	private static final long PENDING_REPLY_TTL_MS = 30_000L;
-	private static volatile String sPendingReplyText = null;
-	private static volatile long sPendingReplySetAt = 0L;
-
-	private static void logReply(String stage, String detail) {
-		logReply(stage, detail, false);
-	}
-
-	private static void logReply(String stage, String detail, boolean persistent) {
-		if (!persistent && !BuildConfig.DEBUG) return;
-		String message = "NX_REPLY stage=" + stage + (detail == null || detail.isEmpty() ? "" : " " + detail);
-		Log.d(TAG, message);
-		if (persistent) XposedBridge.log(message);
-	}
-
-	/**
-	 * Resolves the reply profile for the installed WeChat build and validates every
-	 * descriptor by signature inside the WeChat class loader. A usable result is cached
-	 * for the process; a rejected one is retried at most once per retry interval, so a
-	 * transient failure does not disable synthetic replies until the process restarts.
-	 */
-	private static synchronized void resolveReplyProfile(Context context) {
-		if (context == null) return;
-		final com.oasisfeng.nevo.decorators.wechat.WeChatReplyProfile.Resolved cached = sReplyProfile;
-		if (cached != null && cached.isUsable()) return;
-		final long now = android.os.SystemClock.elapsedRealtime();
-		if (now - sLastProfileAttempt < PROFILE_RETRY_INTERVAL_MS) return;
-		sLastProfileAttempt = now;
-		try {
-			final WeChatProfileSelector.BuildId build = WeChatProfileSelector.BuildId.ofWeChat(context);
-			final Map<String, WeChatReplyProfile.Resolved> resolvedCandidates = new HashMap<>();
-			final WeChatProfileSelector.Selection<WeChatReplyProfile> selected =
-					WeChatDecorator.Local.profileSelector().select("reply", build, WeChatReplyProfile.candidates(), profile -> {
-						WeChatReplyProfile.Resolved result = profile.resolve(context.getClassLoader(), build.versionName, build.versionCode);
-						resolvedCandidates.put(profile.label, result);
-						return result.isUsable();
-					}, sProfileCache);
-			final WeChatReplyProfile profile = selected.profile != null ? selected.profile
-					: WeChatReplyProfile.forPackage(build.versionName, build.versionCode);
-			final WeChatReplyProfile.Resolved resolved = resolvedCandidates.containsKey(profile.label)
-					? resolvedCandidates.get(profile.label)
-					: profile.resolve(context.getClassLoader(), build.versionName, build.versionCode);
-			sReplyProfile = resolved;
-			logReply(resolved.isUsable() ? "profile_ready" : "profile_rejected",
-					"match=" + selected.kind.name().toLowerCase(java.util.Locale.ROOT) + " " + resolved.describe(), true);
-		} catch (Throwable e) {
-			XposedBridge.rethrowFrameworkError(e);
-			sReplyProfile = null;
-			logReply("profile_resolution_failed", Log.getStackTraceString(e), true);
-		}
-	}
-
-	public static boolean isSyntheticReplyAvailable() {
-		final com.oasisfeng.nevo.decorators.wechat.WeChatReplyProfile.Resolved resolved = sReplyProfile;
-		return resolved != null && resolved.isUsable() && sMMAutoMessageReplyReceiverClass == resolved.receiverClass
-			&& sCarModeGates.ready();
-	}
-
-	/** Arms the single-use synthetic reply text. */
-	private static void rememberPendingReply(String text) {
-		sPendingReplyText = text;
-		sPendingReplySetAt = android.os.SystemClock.elapsedRealtime();
-	}
-
-	private static boolean isSyntheticReplyIntent(Object candidate) {
-		return candidate instanceof Intent && WECHAT_AUTO_REPLY_ACTION.equals(((Intent) candidate).getAction());
-	}
-
-	/**
-	 * Consumes the armed text exactly once, and only for the synthetic reply intent we
-	 * dispatched ourselves, so an unrelated RemoteInput lookup can never pick it up.
-	 */
-	private static String takePendingReplyText(Object intentArgument) {
-		if (!isSyntheticReplyIntent(intentArgument)) return null;
-		final String text = sPendingReplyText;
-		if (text == null) return null;
-		sPendingReplyText = null;
-		if (android.os.SystemClock.elapsedRealtime() - sPendingReplySetAt > PENDING_REPLY_TTL_MS) return null;
-		return text;
-	}
+	private final WeChatDecorator.Local wechat = new WeChatDecorator.Local(WeChatDecorator.class.getSimpleName());
 
 	@Override
 	public void onModuleLoaded(@NonNull ModuleLoadedParam param) {
@@ -151,7 +53,7 @@ public class MainHook extends XposedModule {
 		// Single line per process: proves whether the framework injected this module and lets the
 		// device smoke test tell "not injected" apart from "injected but no notification yet".
 		if (BuildConfig.DEBUG) Log.d(TAG, "onModuleLoaded: " + processName);
-		if (!"com.android.systemui".equals(processName) && !"com.tencent.mm".equals(processName)) {
+		if (!"com.android.systemui".equals(processName) && !WeChatDecorator.WECHAT_PACKAGE.equals(processName)) {
 			detach();
 			return;
 		}
@@ -163,26 +65,33 @@ public class MainHook extends XposedModule {
 	@Override
 	public void onPackageReady(@NonNull PackageReadyParam param) {
 		if (!param.isFirstPackage()) return;
-		PackageHookContext loadPackageParam = new PackageHookContext(
-				param.getPackageName(), processName, param.getClassLoader());
-		NotificationMarkdownHooks.install(loadPackageParam.classLoader,
-				() -> pref.getBoolean(RemotePreferenceStore.KEY_ENABLED, true)
-						&& pref.getBoolean(RemotePreferenceStore.KEY_MARKDOWN, false), processName, this::deoptimize);
-		NotificationAppearanceHooks.install(
-				() -> pref.getBoolean(RemotePreferenceStore.KEY_ENABLED, true), processName, this::deoptimize);
-		switch (loadPackageParam.packageName) {
+		String packageName = param.getPackageName();
+		ClassLoader classLoader = param.getClassLoader();
+		RemotePreferenceStore.StartupFlags flags = RemotePreferenceStore.readStartupFlags(pref);
+		if (flags.markdown()) {
+			NotificationMarkdownHooks.install(classLoader,
+					() -> RemotePreferenceStore.readBoolean(pref, RemotePreferenceStore.KEY_ENABLED)
+							&& RemotePreferenceStore.readBoolean(pref, RemotePreferenceStore.KEY_MARKDOWN),
+					processName, this::deoptimize);
+		}
+		if (flags.notification()) {
+			NotificationAppearanceHooks.install(
+					() -> RemotePreferenceStore.readBoolean(pref, RemotePreferenceStore.KEY_ENABLED),
+					processName, this::deoptimize);
+		}
+		switch (packageName) {
 			case "com.android.systemui":
-				if (!"com.android.systemui".equals(loadPackageParam.processName)) return;
-				hookSystemUI(loadPackageParam);
+				if (!"com.android.systemui".equals(processName) || !flags.notification()) return;
+				hookSystemUI(packageName, classLoader);
 				break;
 			case WeChatDecorator.WECHAT_PACKAGE:
-				if (!WeChatDecorator.WECHAT_PACKAGE.equals(loadPackageParam.processName)) return;
-				hookWeChat(loadPackageParam);
+				if (!WeChatDecorator.WECHAT_PACKAGE.equals(processName)) return;
+				hookWeChat(classLoader, flags);
 				break;
 		}
 	}
 
-	private void hookSystemUI(PackageHookContext loadPackageParam) {
+	private void hookSystemUI(String packageName, ClassLoader classLoader) {
 		final NotificationRemovalHooks removalHooks = new NotificationRemovalHooks();
 		final XC_MethodHook onNotificationRemoved = new XC_MethodHook() { // 捕获通知移除
 			@Override
@@ -200,9 +109,9 @@ public class MainHook extends XposedModule {
 				NotificationListenerService nls = (NotificationListenerService) param.thisObject;
 				try {
 					final Class<?> clazz = nls.getClass();
-					if (BuildConfig.DEBUG) Log.d(TAG, "NL clazz: " + clazz + " " + loadPackageParam.packageName);
+					if (BuildConfig.DEBUG) Log.d(TAG, "NL clazz: " + clazz + " " + packageName);
 					Class<?> stats = null;
-					try { stats = XposedHelpers.findClass("android.service.notification.NotificationStats", loadPackageParam.classLoader); }
+					try { stats = XposedHelpers.findClass("android.service.notification.NotificationStats", classLoader); }
 					catch (XposedHelpers.ClassNotFoundError unavailable) { /* Three-argument callback remains eligible. */ }
 					Method method = NotificationRemovalHooks.findMethod(clazz, StatusBarNotification.class, RankingMap.class, stats);
 					removalHooks.installOnce(method, selected -> XposedBridge.hookMethod(selected, onNotificationRemoved));
@@ -219,12 +128,12 @@ public class MainHook extends XposedModule {
 			XposedBridge.log("NotificationListenerService hook failed: " + e.getMessage());
 		}
 		try {
-			final Class<?> clazz = XposedHelpers.findClass("android.app.ContextImpl", loadPackageParam.classLoader);
+			final Class<?> clazz = XposedHelpers.findClass("android.app.ContextImpl", classLoader);
 			AtomicReference<Context> ref = new AtomicReference<>();
 			XposedBridge.hookAllMethods(clazz, "createAppContext", new XC_MethodHook() {
 				@Override
 				protected void afterHookedMethod(MethodHookParam param) {
-					Context context = (Context)param.getResult();
+					Context context = (Context) param.getResult();
 					if (ref.compareAndSet(null, context)) {
 						if (BuildConfig.DEBUG) Log.d(TAG, "onCreate " + context);
 						NevoDecoratorService.setAppContext(context);
@@ -240,20 +149,33 @@ public class MainHook extends XposedModule {
 	}
 
 	private static void imageNotificationTrace(String stage, int id, Notification notification) {
-		if (BuildConfig.DEBUG) Log.i("WeChatDecorator", "NX_IMAGE stage=" + stage + " id=" + id
+		if (!BuildConfig.DEBUG || notification == null || notification.extras == null) return;
+		Log.i("WeChatDecorator", "NX_IMAGE stage=" + stage + " id=" + id
 				+ " token=" + notification.extras.getLong("nevo.wechat.imageRequest")
 				+ " ready=" + notification.extras.getBoolean("nevo.wechat.imageReady"));
 	}
 
-	private void hookWeChat(PackageHookContext loadPackageParam) {
-		final boolean cancellationObserved = hookWeChatCancellation();
+	private static WeChatProfileSelector.Cache openProfileCache(Context context) {
 		try {
+			return WeChatProfileSelector.sharedPreferencesCache(
+					context.getSharedPreferences(WeChatProfileSelector.CACHE_GROUP, Context.MODE_PRIVATE));
+		} catch (RuntimeException failure) {
+			Log.w("WeChat.ProfileCache", "stage=open type=" + failure.getClass().getSimpleName());
+			return null;
+		}
+	}
+
+	private void hookWeChat(ClassLoader classLoader, RemotePreferenceStore.StartupFlags flags) {
+		if (!flags.anyWeChatHook()) return;
+		final boolean cancellationObserved = flags.notification() && hookWeChatCancellation();
+		if (flags.notification()) try {
 			Method method = XposedHelpers.findMethodExact(NotificationManager.class, "notify", String.class, int.class, Notification.class);
 			if (BuildConfig.DEBUG) Log.d(TAG, "NM.notify: " + method);
 			XposedBridge.hookMethod(method, new XC_MethodHook() {
 				@Override
 				protected void beforeHookedMethod(MethodHookParam param) {
 					Notification n = (Notification) param.args[2];
+					if (n == null || n.extras == null) return;
 					if (n.extras.getBoolean(WeChatDecorator.EXTRA_SUPPRESSED_RECALL)) {
 						param.setResult(null);
 						return;
@@ -264,14 +186,13 @@ public class MainHook extends XposedModule {
 						return;
 					}
 					// One transaction with the deferred queue: no newer apply may interleave with beforePost.
-					final LocalDecorator local = MainHook.this.wechat.getLocalDecorator(WeChatDecorator.WECHAT_PACKAGE);
-					synchronized (local) {
+					synchronized (wechat) {
 						NotificationManager nm = (NotificationManager) param.thisObject;
 						String tag = (String) param.args[0];
 						int id = (int) param.args[1];
 						imageNotificationTrace("notify_before", id, n);
 						if (BuildConfig.DEBUG) Log.d(TAG, "before apply " + nm + " " + tag + " " + id);
-						if (applyLocally(local, nm, tag, id, n) == com.oasisfeng.nevo.sdk.Decorating.StopPost) {
+						if (applyLocally(wechat, nm, tag, id, n) == Decorating.StopPost) {
 							param.setResult(null);
 							return;
 						}
@@ -294,7 +215,7 @@ public class MainHook extends XposedModule {
 							Log.w(TAG, "Failed to rebuild: " + e.getMessage());
 						}
 						imageNotificationTrace("notify_outgoing", id, (Notification) param.args[2]);
-						if (local.beforePost(nm, tag, id, (Notification) param.args[2], cancellationObserved)) param.setResult(null);
+						if (wechat.beforePost(nm, tag, id, (Notification) param.args[2], cancellationObserved)) param.setResult(null);
 					}
 				}
 			});
@@ -311,38 +232,32 @@ public class MainHook extends XposedModule {
 					Context context = app.getApplicationContext();
 					if (context != null && ref.compareAndSet(null, context)) {
 						if (BuildConfig.DEBUG) Log.d(TAG, "Application.onCreate context=" + context);
-						NevoDecoratorService.setAppContext(context);
-						try {
-							sProfileCache = new WeChatProfileCache(context.getSharedPreferences(
-									WeChatProfileCache.GROUP, Context.MODE_PRIVATE));
-						} catch (RuntimeException failure) {
-							sProfileCache = null;
-							Log.w("WeChat.ProfileCache", "stage=open type=" + failure.getClass().getSimpleName());
-						}
-						WeChatEmojiHooks.install(context, loadPackageParam.classLoader,
-								() -> pref.getBoolean(RemotePreferenceStore.KEY_ENABLED, true)
-										&& pref.getBoolean(RemotePreferenceStore.KEY_PRESERVE_EMOJI, false),
-									MainHook.this::deoptimize, WeChatDecorator.Local.profileSelector(), sProfileCache);
 						ClassLoader wechatLoader = context.getClassLoader() != null
-								? context.getClassLoader() : loadPackageParam.classLoader;
-						BooleanSupplier clawBotEnabled = () -> pref.getBoolean(RemotePreferenceStore.KEY_CLAWBOT_FORWARD, false);
-						WeChatClawBotForward.install(context, wechatLoader, clawBotEnabled, MainHook.this::deoptimize);
-						WeChatClawBotSummary.install(context, wechatLoader, clawBotEnabled, MainHook.this);
-						WeChatKeyboardHooks.install(wechatLoader,
-								() -> pref.getBoolean(RemotePreferenceStore.KEY_PHYSICAL_KEYBOARD_ENTER_IME, false),
-								processName);
-						resolveReplyProfile(context);
-						if (sReplyProfile != null && sReplyProfile.isUsable()) hookAutoReplyReceiver(sReplyProfile);
-						// Install the car-mode gate bypass before WeChat builds its
-						// notifications, so WeChat itself creates the car conversation
-						// with the reply PendingIntent that carries key_username. The
-						// synthetic path cannot provide that username by itself.
-						MainHook.this.hookCarModeBypass();
-						LocalDecorator wechat = MainHook.this.wechat.getLocalDecorator(WeChatDecorator.WECHAT_PACKAGE);
-						if (wechat instanceof WeChatDecorator.Local)
-							((WeChatDecorator.Local) wechat).configureProfileCache(sProfileCache);
-						wechat.onCreate(pref);
-						if (!wechat.isDisabled() && (wechat instanceof HookSupport)) ((HookSupport)wechat).hook(loadPackageParam);
+								? context.getClassLoader() : classLoader;
+						if (flags.notification()) {
+							NevoDecoratorService.setAppContext(context);
+							WeChatProfileSelector.Cache profileCache = openProfileCache(context);
+							if (flags.preserveEmoji()) {
+								WeChatEmojiHooks.install(context, wechatLoader,
+										() -> RemotePreferenceStore.readBoolean(pref, RemotePreferenceStore.KEY_ENABLED)
+												&& RemotePreferenceStore.readBoolean(pref, RemotePreferenceStore.KEY_PRESERVE_EMOJI),
+										MainHook.this::deoptimize, WeChatDecorator.Local.profileSelector(), profileCache);
+							}
+							WeChatReplyRuntime.install(context, wechatLoader, WeChatDecorator.Local.profileSelector(), profileCache);
+							wechat.configureProfileCache(profileCache);
+							wechat.onCreate(pref);
+							if (!wechat.isDisabled()) wechat.onPackageReady(wechatLoader);
+						}
+						if (flags.clawBot()) {
+							BooleanSupplier clawBotEnabled = () -> RemotePreferenceStore.readBoolean(pref, RemotePreferenceStore.KEY_CLAWBOT_FORWARD);
+							WeChatClawBotForward.install(context, wechatLoader, clawBotEnabled, MainHook.this);
+							WeChatClawBotSummary.install(context, wechatLoader, clawBotEnabled, MainHook.this);
+						}
+						if (flags.keyboard()) {
+							WeChatKeyboardHooks.install(wechatLoader,
+									() -> RemotePreferenceStore.readBoolean(pref, RemotePreferenceStore.KEY_PHYSICAL_KEYBOARD_ENTER_IME),
+									processName);
+						}
 					}
 				}
 			});
@@ -356,19 +271,16 @@ public class MainHook extends XposedModule {
 		try {
 			Method cancel = NotificationManager.class.getDeclaredMethod("cancel", String.class, int.class);
 			Method all = NotificationManager.class.getDeclaredMethod("cancelAll");
-			for (Method method : new Method[]{cancel, all})
-				if (method.getReturnType() != void.class || java.lang.reflect.Modifier.isStatic(method.getModifiers()))
-					throw new NoSuchMethodException("Notification cancellation signature");
 			XposedBridge.hookMethod(cancel, new XC_MethodHook() {
 				@Override protected void beforeHookedMethod(MethodHookParam param) {
 					if (NevoDecoratorService.getAppContext() != null)
-						wechat.getLocalDecorator(WeChatDecorator.WECHAT_PACKAGE).onCancel((String) param.args[0], (int) param.args[1]);
+						wechat.onCancel((String) param.args[0], (int) param.args[1]);
 				}
 			});
 			XposedBridge.hookMethod(all, new XC_MethodHook() {
 				@Override protected void beforeHookedMethod(MethodHookParam param) {
 					if (NevoDecoratorService.getAppContext() != null)
-						wechat.getLocalDecorator(WeChatDecorator.WECHAT_PACKAGE).onCancelAll();
+						wechat.onCancelAll();
 				}
 			});
 			Log.i("WeChat.Avatar", "source=cancel_hooks_ready");
@@ -380,17 +292,18 @@ public class MainHook extends XposedModule {
 		}
 	}
 
-	private com.oasisfeng.nevo.sdk.Decorating applyLocally(LocalDecorator local, NotificationManager nm, String tag, int id, Notification n) {
+	private Decorating applyLocally(LocalDecorator local, NotificationManager nm, String tag, int id, Notification n) {
 		if (XposedHelpers.getAdditionalInstanceField(n, "pre-applied") != null) {
 			if (BuildConfig.DEBUG) Log.d(TAG, "skip " + n);
-			return com.oasisfeng.nevo.sdk.Decorating.Unprocessed;
+			return Decorating.Unprocessed;
 		}
 		XposedHelpers.setAdditionalInstanceField(n, "pre-applied", true);
-		return local.isDisabled() ? com.oasisfeng.nevo.sdk.Decorating.Unprocessed : local.apply(nm, tag, id, n);
+		return local.isDisabled() ? Decorating.Unprocessed : local.apply(nm, tag, id, n);
 	}
 
 	/** True when the notification carries an inline reply input, i.e. the rebuild workaround is needed. */
 	private static boolean hasFreeFormRemoteInput(Notification n) {
+		if (n == null) return false;
 		final Notification.Action[] actions = n.actions;
 		if (actions == null) return false;
 		for (final Notification.Action action : actions) {
@@ -401,204 +314,5 @@ public class MainHook extends XposedModule {
 				if (input != null && input.getAllowFreeFormInput()) return true;
 		}
 		return false;
-	}
-
-
-	private void hookAutoReplyReceiver(WeChatReplyProfile.Resolved resolved) {
-		try {
-			final Class<?> receiverClass = resolved.receiverClass;
-			if (BuildConfig.DEBUG) Log.d(TAG, "hookAutoReplyReceiver: found class " + receiverClass);
-			// Only the public entry point is traced; hooking every declared method of the
-			// receiver produced per-call logging without adding diagnostic value.
-			XposedHelpers.findAndHookMethod(receiverClass, "onReceive", android.content.Context.class, android.content.Intent.class, new XC_MethodHook() {
-				@Override
-				protected void beforeHookedMethod(MethodHookParam param) {
-					if (!BuildConfig.DEBUG) return;
-					try {
-						android.content.Intent intent = (android.content.Intent) param.args[1];
-						android.os.Bundle riResults = android.app.RemoteInput.getResultsFromIntent(intent);
-						logReply("wechat_receiver_enter", "remoteInputKeys=" + (riResults == null ? "none" : riResults.keySet()));
-						logReply("wechat_receiver_action", "action=" + intent.getAction());
-						if (intent.getExtras() != null) {
-							logReply("wechat_receiver_extras", "keys=" + intent.getExtras().keySet());
-						}
-					} catch (Throwable e) {
-						XposedBridge.rethrowFrameworkError(e);
-						logReply("wechat_receiver_remote_input_failed", Log.getStackTraceString(e));
-					}
-				}
-				@Override
-				protected void afterHookedMethod(MethodHookParam param) {
-					logReply("wechat_receiver_complete", "throwable=" + (param.getThrowable() != null));
-					if (param.getThrowable() != null) {
-						logReply("wechat_receiver_exception", Log.getStackTraceString(param.getThrowable()), true);
-					}
-				}
-			});
-			sMMAutoMessageReplyReceiverClass = receiverClass;
-		} catch (Throwable e) {
-			XposedBridge.rethrowFrameworkError(e);
-			XposedBridge.log("hookAutoReplyReceiver failed: " + e.getMessage());
-		}
-	}
-
-	public static boolean invokeMMAutoReply(android.content.Context context, android.content.Intent intent) {
-		if (sMMAutoMessageReplyReceiverClass == null) {
-			logReply("synthetic_unavailable", "reason=receiver_not_hooked", true);
-			return false;
-		}
-		resolveReplyProfile(context);
-		final com.oasisfeng.nevo.decorators.wechat.WeChatReplyProfile.Resolved resolved = sReplyProfile;
-		if (resolved == null || !resolved.isUsable()) {
-			// Without a validated car-mode gate the receiver returns at
-			// "not open car mode" and the reply is lost silently.
-			logReply("synthetic_unavailable", "reason=profile_unusable version="
-					+ (resolved == null ? "unknown" : resolved.versionName), true);
-			return false;
-		}
-		if (!sCarModeGates.ready()) try {
-			final Class<?> gateClass = resolved.gateClass;
-			if (!hookAutoLogicMethods(gateClass, resolved.gateMethods)) {
-				logReply("synthetic_unavailable", "reason=gate_install_failed", true);
-				return false;
-			}
-			logReply("car_mode_bypass_ready", "class=" + gateClass.getName() + " methods=" + resolved.gateMethods, true);
-		} catch (Throwable th) {
-			XposedBridge.rethrowFrameworkError(th);
-			logReply("car_mode_bypass_failed", Log.getStackTraceString(th), true);
-			return false;
-		}
-		try {
-			final String replyText = intent.getStringExtra("reply_content");
-			final int notifId = intent.getIntExtra("notification_id", -1);
-			if (replyText != null) {
-				// Single-use fallback, consumed only by the intent dispatched below.
-				rememberPendingReply(replyText);
-				logReply("synthetic_prepare", "notificationId=" + notifId + " inputLength=" + replyText.length());
-
-				// 使用 RemoteInput.addResultsToIntent 设置回复文本
-				android.app.RemoteInput[] remoteInputs = new android.app.RemoteInput[]{
-					new android.app.RemoteInput.Builder(WECHAT_AUTO_REPLY_RESULT_KEY)
-						.setAllowFreeFormInput(true)
-						.build()
-				};
-				android.os.Bundle remoteInputResults = new android.os.Bundle();
-				remoteInputResults.putCharSequence(WECHAT_AUTO_REPLY_RESULT_KEY, replyText);
-				android.app.RemoteInput.addResultsToIntent(remoteInputs, intent, remoteInputResults);
-				logReply("synthetic_remote_input_attached", "resultKey=" + WECHAT_AUTO_REPLY_RESULT_KEY);
-			}
-
-			// 直接调用 onReceive
-			Object instance = sMMAutoMessageReplyReceiverClass.getDeclaredConstructor().newInstance();
-			java.lang.reflect.Method onReceive = sMMAutoMessageReplyReceiverClass.getMethod("onReceive", android.content.Context.class, android.content.Intent.class);
-			onReceive.invoke(instance, context, intent);
-			logReply("synthetic_dispatch_complete", "receiver=" + sMMAutoMessageReplyReceiverClass.getName());
-			return true;
-		} catch (Throwable e) {
-			XposedBridge.rethrowFrameworkError(e);
-			logReply("synthetic_dispatch_failed", Log.getStackTraceString(e), true);
-			return false;
-		}
-	}
-
-	private boolean carModeBypassHooked = false;
-
-	// H1: 动态搜索特征方法的辅助方法，避免硬编码混淆类名
-	/**
-	 * 返回当前进程已验证的版本画像；未解析时尝试用已捕获的 Application Context 解析。
-	 * 之前的实现按模糊方法名猜混淆类名，8.0.72 把 dn1.a 换成 rn1.a 后就失效了。
-	 */
-	private static com.oasisfeng.nevo.decorators.wechat.WeChatReplyProfile.Resolved currentProfile() {
-		com.oasisfeng.nevo.decorators.wechat.WeChatReplyProfile.Resolved resolved = sReplyProfile;
-		if (resolved == null) {
-			resolveReplyProfile(NevoDecoratorService.getAppContext());
-			resolved = sReplyProfile;
-		}
-		return resolved;
-	}
-
-	private static void injectPendingReplyResult(XC_MethodHook.MethodHookParam param, String stage, boolean logExisting) {
-		android.os.Bundle result = (android.os.Bundle) param.getResult();
-		if (logExisting) logReply("helper_result", "keys=" + (result == null ? "none" : result.keySet()));
-		if (result != null || param.args.length == 0) return;
-		final String replyText = takePendingReplyText(param.args[0]);
-		if (replyText == null) return;
-		result = new android.os.Bundle();
-		result.putCharSequence(WECHAT_AUTO_REPLY_RESULT_KEY, replyText);
-		param.setResult(result);
-		logReply(stage, "resultKey=" + WECHAT_AUTO_REPLY_RESULT_KEY + " inputLength=" + replyText.length());
-	}
-
-	private void hookCarModeBypass() {
-		if (carModeBypassHooked) return;
-		try {
-			final com.oasisfeng.nevo.decorators.wechat.WeChatReplyProfile.Resolved resolved = currentProfile();
-			if (resolved == null || !resolved.isUsable()) {
-				logReply("car_mode_bypass_skipped", "reason=profile_unusable");
-				return;
-			}
-			if (!hookAutoLogicMethods(resolved.gateClass, resolved.gateMethods)) {
-				logReply("car_mode_bypass_skipped", "reason=gate_install_failed", true);
-				return;
-			}
-			logReply("car_mode_bypass_ready", "class=" + resolved.gateClass.getName() + " methods=" + resolved.gateMethods, true);
-
-			// 版本画像中已通过签名校验的 RemoteInput 辅助类
-			try {
-				final Class<?> remoteInputHelper = resolved.helperClass;
-				if (remoteInputHelper != null) {
-					XposedHelpers.findAndHookMethod(remoteInputHelper, "b", android.content.Intent.class, new XC_MethodHook() {
-						@Override
-						protected void afterHookedMethod(MethodHookParam param) {
-							injectPendingReplyResult(param, "helper_result_injected", true);
-						}
-					});
-					if (BuildConfig.DEBUG) Log.d(TAG, "RemoteInputHelper.b() hook added");
-				}
-			} catch (Throwable e) {
-				XposedBridge.rethrowFrameworkError(e);
-				XposedBridge.log("hookCarModeBypass: RemoteInputHelper hook failed: " + e.getMessage());
-			}
-
-			// Hook RemoteInput.getResultsFromIntent to return synthetic results
-			try {
-				XposedHelpers.findAndHookMethod(android.app.RemoteInput.class, "getResultsFromIntent", android.content.Intent.class, new XC_MethodHook() {
-					@Override
-					protected void afterHookedMethod(MethodHookParam param) {
-						injectPendingReplyResult(param, "platform_result_injected", false);
-					}
-				});
-				if (BuildConfig.DEBUG) Log.d(TAG, "RemoteInput.getResultsFromIntent hook added");
-			} catch (Throwable e) {
-				XposedBridge.rethrowFrameworkError(e);
-				XposedBridge.log("hookCarModeBypass: failed to hook RemoteInput: " + e.getMessage());
-			}
-			carModeBypassHooked = true;
-			if (BuildConfig.DEBUG) Log.d(TAG, "car mode bypass hooks added");
-		} catch (Throwable e) {
-			XposedBridge.rethrowFrameworkError(e);
-			XposedBridge.log("hookCarModeBypass: failed: " + e.getMessage());
-		}
-	}
-
-	private static synchronized boolean hookAutoLogicMethods(final Class<?> autoLogicClass,
-			java.util.List<String> bypassMethods) {
-		if (BuildConfig.DEBUG) Log.d(TAG, "hooking " + autoLogicClass.getName() + " " + bypassMethods);
-		boolean ready = sCarModeGates.install(bypassMethods, (methodName, callback) -> {
-			Method method = XposedHelpers.findMethodExact(autoLogicClass, methodName);
-			io.github.libxposed.api.XposedInterface.HookHandle handle = XposedBridge.hookMethod(method, new XC_MethodHook() {
-				@Override protected void beforeHookedMethod(MethodHookParam param) {
-					if (!callback.active()) return;
-					param.setResult(true);
-					if (BuildConfig.DEBUG) Log.d(TAG, "Bypassed " + autoLogicClass.getSimpleName() + "." + methodName + "() -> true");
-				}
-			});
-			return handle::unhook;
-		});
-		if (!ready && sCarModeGates.failure() != null) {
-			XposedBridge.rethrowFrameworkError(sCarModeGates.failure());
-			logReply("car_mode_gate_install_failed", "type=" + sCarModeGates.failure().getClass().getSimpleName(), true);
-		}
-		return ready;
 	}
 }

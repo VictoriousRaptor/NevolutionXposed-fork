@@ -115,19 +115,19 @@ public class WeChatEmojiHooksTest {
     }
 
     @Test public void verifiesExactInstanceSignature() throws Exception {
-        WeChatEmojiHooks.instanceMethod(Fixture.class, "convert", String.class, String.class);
+        WeChatReflect.declaredMethod(Fixture.class, "convert", String.class, false, String.class);
     }
 
     @Test(expected = NoSuchMethodException.class) public void rejectsStaticLookalike() throws Exception {
-        WeChatEmojiHooks.instanceMethod(Fixture.class, "staticConvert", String.class, String.class);
+        WeChatReflect.declaredMethod(Fixture.class, "staticConvert", String.class, false, String.class);
     }
 
     @Test(expected = NoSuchMethodException.class) public void rejectsDifferentReturnType() throws Exception {
-        WeChatEmojiHooks.instanceMethod(Fixture.class, "convert", CharSequence.class, String.class);
+        WeChatReflect.declaredMethod(Fixture.class, "convert", CharSequence.class, false, String.class);
     }
 
     @Test(expected = NoSuchMethodException.class) public void rejectsDifferentParameterType() throws Exception {
-        WeChatEmojiHooks.instanceMethod(Fixture.class, "convert", String.class, CharSequence.class);
+        WeChatReflect.declaredMethod(Fixture.class, "convert", String.class, false, CharSequence.class);
     }
 
     private static WeChatEmojiHooks.NotificationScope readyScope() {

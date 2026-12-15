@@ -1,18 +1,35 @@
 # 微信版本适配手册
 
-## 微信 8.0.80 的 ClawBot 转发入口
+## 统一关闭跳过安装策略
 
-微信主进程初始化时按 `versionName=8.0.80` 与 `versionCode=3200、3202 或 3220` 同时精确匹配。安装前校验页头、宿主 Activity getter、入口配置读取及其直接调用者的完整方法签名和配置参数类型，并对直接调用者取消优化。签名或安装失败时沿用微信原生行为。适配签名和 APK 静态证据见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
+`com.android.systemui` 与 `com.tencent.mm` 进程启动时读取各自功能开关快照（且各 `install(...)` 入口内再次防御性校验），对应功能关闭时直接跳过类查找、ART `deoptimize` 与 hook 注册：
+
+- **通知增强总开关（`WeChatDecorator.enabled`）关闭时**：`com.android.systemui` 跳过所有 hook（`NotificationAppearanceHooks`、`NotificationMarkdownHooks`、`NotificationListenerService` 通知移除监听与 `ContextImpl.createAppContext`）；微信主进程跳过 `NotificationAppearanceHooks`、`NotificationMarkdownHooks`、`NotificationManager.notify`/`cancel`/`cancelAll`、`WeChatEmojiHooks`、回复/车载模式旁路与 `WeChatDecorator`（头像、已读、撤回、语音、图片事件与普通大图）。
+- **独立开关与子开关**：`WeChatDecorator.clawbot_forward`、`WeChatDecorator.physical_keyboard_enter_ime` 各自独立判定；`markdown`、`preserve_emoji`、`voice_auto_transcribe`、`image_preview`、`image_preview_large` 均在关闭时跳过对应 hook 安装。
+- **全部开关关闭时**：微信进程同时跳过 `Application.onCreate`，在目标进程内零 hook 注入。
+- **生效方式**：从关闭转为开启需重启对应目标进程（`com.tencent.mm` / `com.android.systemui`）；已安装后关闭仍保留既有运行时 `BooleanSupplier` 检查。
+
+## 当前运行时架构与画像缓存基线
+
+以下为当前代码的权威运行时架构（后文较早日期的章节保留作历史核对记录）：
+
+- **回复运行时（`WeChatReplyRuntime` / `WeChatReplyProfile`）**：通知栏回复画像解析、自动回复接收器 hook、车载模式门禁绕过（`GateBatch`）与合成回复派发已从 `MainHook` 独立至 `WeChatReplyRuntime`。在微信主进程 `Application.onCreate` 中仅执行单次解析（移除旧版 5 秒轮询重试）；`WeChatReplyProfile.CANDIDATES` 为单一统一候选表（含 `8.0.72/3085`、`8.0.72/3100`、`8.0.77/3141`、`8.0.77/3160`、`8.0.78/3180`、`8.0.79/3182`、`8.0.79/3183`、`8.0.79/3200`、`8.0.80/3200`、`8.0.80/3202`、`8.0.80/3220`）。`WeChatProfileSelector.select(...)` 返回 `AMBIGUOUS` 或 `NO_MATCH` 时直接拒绝并关闭合成回复，不再回退到 `forPackage()` 或 `LEGACY` 候选，原生 `PendingIntent` 回复不受影响。
+- **图片事件与中图资源（`WeChatImageProfile` / `WeChatImageEvents`）**：`WeChatImageProfile.CANDIDATES` 统一维护全部已核对图片画像及对应中图资源包 `resourcePackage`（含 `8.0.79/3182` 与 `3183` 的 `nw5` 精确对等、`8.0.80/3200` 与 `3202` 的 `pw5`、`8.0.80/3220` 的 `jv5`）；中图解析仅在 `MatchKind.EXACT` 且 `resourcePackage != null` 时启用。`WeChatImageEvents.installResolved(...)` 在 5 个 hook 安装中途发生任一失败时，保持回调惰性（`active=false`、`available=false`）并逆序回滚卸载（`unhook`）已安装的句柄，卸载异常仅记录 `events_unhook_failed`。
+- **画像候选正缓存（`WeChatProfileSelector.sharedPreferencesCache`）**：`MainHook.openProfileCache(Context)` 通过 `WeChatProfileSelector.sharedPreferencesCache(context.getSharedPreferences(WeChatProfileSelector.CACHE_GROUP, Context.MODE_PRIVATE))` 读写微信应用自身私有偏好组 `nevo_wechat_profile_cache`，使用 `.apply()` 持久化非敏感候选 ID（按功能、版本名、长版本码、更新时间与适配器修订号隔离），不再使用已移除的独立 `WeChatProfileCache` 或模块侧 provider；每次新进程命中缓存时仍须重新通过完整运行时签名校验。
+
+## 微信 8.0.80 的 ClawBot 转发
+
+微信主进程初始化时按 `versionName=8.0.80` 与 `versionCode=3200、3202 或 3220` 同时精确匹配。安装前校验页头、转发操作类（`forwardAction`）、宿主 Activity getter、入口配置读取及其直接调用者的完整方法签名和配置参数类型，并对直接调用者取消优化。签名或安装失败时沿用微信原生行为。适配签名和 APK 静态证据见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
 
 设置页「聊天与输入」下的「转发到 ClawBot」使用独立偏好 `WeChatDecorator.clawbot_forward`，默认关闭。配置 schema 为 `15`，缺失值沿用首次远端同步的现有选择，两端均缺失时默认关闭。修改后重启微信进程。开启时，页头渲染前为带有转发操作 UIC 的选人页恢复原生 ClawBot 标记，`RepairerConfigShowWeClawBotEntrance` 在进程内返回开启值，「转发到其他应用」面板也读取此配置。ClawBot 联系人资格、普通列表排除条件、选人确认和合并聊天记录 ZIP 分支沿用微信逻辑。
 
-`WeChat.ClawBotForward` 的 `stage=ready` 表示 hook 安装完成，`stage=unavailable` 表示适配失败。Debug 在补上入口标记或调整入口配置时记录对应阶段。回归覆盖关闭独立开关、关闭通知增强后单独开启 ClawBot、文字和媒体的「转发到其他应用」入口、无可用机器人账号的页面及原生合并转发。入口可见性与实际投递分别验证。
+`WeChat.ClawBotForward` 的 `stage=ready` 表示 hook 安装完成（仅在微信启动时 `WeChatDecorator.clawbot_forward` 开启时输出，关闭时跳过安装），`stage=unavailable` 表示适配失败。Debug 在补上入口标记或调整入口配置时记录对应阶段。回归覆盖关闭独立开关、关闭通知增强后单独开启 ClawBot、文字和媒体的「转发到其他应用」入口、无可用机器人账号的页面及原生合并转发。入口可见性与实际投递分别验证。
 
-随原内容附发的 ClawBot 文本摘要使用同一精确版本范围，并在微信主进程独立安装。安装前校验摘要发送、记录准备、旧应用消息发送和原生类型判断的完整签名及字段类型，并对摘要写入的直接调用者和旧应用消息发送方法取消优化。开启独立开关时仅跳过 `@weclaw` 的单独附发文本。旧应用消息发送先检查开关和 `s0.b: String` 收件人，再为 ClawBot 读取消息类型和调用原生分类。原生文本替代、合并聊天记录和其他收件人的路径继续照常处理。签名或安装失败时沿用微信原生发送。适配签名及各类型的路径见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
+随原内容附发的 ClawBot 文本摘要使用同一精确版本范围，并在微信主进程独立安装。安装前校验摘要发送、记录准备、旧应用消息发送和原生类型判断的完整签名及字段类型，并对 `prepareAlongside`、`recordPrepare`（`kw.u.C` / `jv.u.H`）及 `appSend`（`k0.W`）取消优化。开启独立开关时仅跳过 `@weclaw` 的单独附发文本。旧应用消息发送先检查开关和 `s0.b: String` 收件人，再为 ClawBot 读取消息类型和调用原生分类。原生文本替代、合并聊天记录和其他收件人的路径继续照常处理。签名或安装失败时沿用微信原生发送。适配签名及各类型的路径见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
 
 `WeChat.ClawBotSummary` 的 `stage=ready` 表示安装完成，`stage=unavailable` 表示适配失败。Debug 记录 `stage=companion_skipped` 及发送路径。回归检查单图、文件和视频保留原内容与原发送结果，确认普通文本、仅支持摘要的消息、合并聊天记录及非 ClawBot 收件人继续执行微信原生流程。
 
-文字转发适配沿用相同精确版本门禁，在逐条转发、普通发送和 ClawBot 发送构造范围内识别收件人。文字类型由微信的原生转发分类判断。已有正文的调用沿用原发送参数，逐条转发使用原生正文提取方法。只有文字摘要的替换阶段需要额外签名校验与取消优化，校验或安装失败时沿用微信的文字路径。诊断使用 `stage=text_ready`、`stage=text_unavailable` 和 Debug 的 `stage=original_text`。回归覆盖单条和逐条转发、群聊来信、多行正文、合并聊天记录和其他收件人。签名及来源见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
+文字转发适配沿用相同精确版本门禁，在逐条转发、普通发送和 ClawBot 发送构造范围内识别收件人。文字类型由微信的原生转发分类判断。已有正文的调用沿用原发送参数，逐条转发使用原生正文提取方法。该阶段在附发摘要 hook 安装成功后继续安装，校验范围 hook、直接调用者与正文提取辅助方法的完整签名，并对直接调用者（`Ij`/`Jj`/`f5.a`/`Uj` 或 `Fj`/`Gj`/`f5.a`/`Rj`）取消优化；附发摘要安装失败时不会继续安装文字适配，仅文字适配失败时已安装的媒体摘要 hook 仍保持生效，文字路径回退为微信原生行为。诊断使用 `stage=text_ready`、`stage=text_unavailable` 和 Debug 的 `stage=original_text`。回归覆盖单条和逐条转发、群聊来信、多行正文、合并聊天记录和其他收件人。签名及来源见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
 
 ## 聊天输入框物理键盘回车交由输入法（Pre-IME 放行，模块 3.7.0）
 
@@ -275,7 +292,7 @@ Android API 36 的独立 androidTest APK 与模块 APK 使用不同类加载器�
 
 回复完整预检包括 `MMAutoMessageReplyReceiver` 继承 `BroadcastReceiver` 及实例 `onReceive(Context, Intent): void`、`z2.s1.b(Intent): Bundle` 静态方法、对应画像中三道无参数静态 `boolean` 车载门禁。门禁批量安装期间回调保持惰性，任一 hook 失败就撤销已装句柄且关闭合成入口；`profile_ready` 仅表示签名解析，须门禁安装完成才允许合成动作。Emoji 仅有 8.0.79/3182 画像；探测 `com.tencent.mm.smiley.g.d(String): String` 和 `com.tencent.mm.booter.notification.m0.a(com.tencent.mm.storage.e9,long,boolean,boolean,String,int,String,String,Intent,boolean): void` 两个实例非 abstract 方法。直接调用者取消优化成功后才激活，微信通知增强及 `WeChatDecorator.preserve_emoji` 仍在回调时实时读取，默认关闭。诊断只记录版本、画像、`exact`/`experimental`、`no_match`/`ambiguous`、阶段及异常类型，不记录消息或身份。
 
-候选正缓存按功能、版本名、长版本码、微信更新时间及画像修订版存入**微信应用自身私有**的 `wechat_profile_candidates` 偏好组，只保存候选画像 ID，不保存消息或身份。注入代码可在微信主进程同步提交；下一次微信进程启动命中缓存时，仍对该组件重新校验完整运行时签名，不把缓存当作 hook 成功。打开偏好组失败时记录 `stage=open type=...` 并使用不可写的空缓存；读写失败只影响跨进程复用，当前进程仍可完成现场探测。精确版本优先、歧义关闭和各功能独立门禁不变。libxposed API 102 的 `getRemotePreferences()` 在被 hook 应用中只读，无法用于此处写入。
+候选正缓存按功能、版本名、长版本码、微信更新时间及画像修订版，经 `WeChatProfileSelector.sharedPreferencesCache(...)` 存入**微信应用自身私有**的 `nevo_wechat_profile_cache`（`WeChatProfileSelector.CACHE_GROUP`）偏好组，使用 `.apply()` 持久化，只保存非敏感候选画像 ID，不保存消息或身份。下一次微信进程启动命中缓存时，仍对该组件重新校验完整运行时签名，不把缓存当作 hook 成功。打开偏好组失败时记录 `stage=open type=...` 并返回 `null`（跳过缓存读写）；读写失败只影响跨进程复用，当前进程仍可完成现场探测。精确版本优先、歧义关闭和各功能独立门禁不变。libxposed API 102 的 `getRemotePreferences()` 在被 hook 应用中只读，无法用于此处写入。
 
 2026-10-28 至 29 日在 Android API 36、微信 8.0.79/3200 的已授权测试中，模块 provider 在微信进程报 `Unknown authority`；显式广播引导 Binder 已入队却长期未分发，前台优先广播仍超时；显式服务绑定立即返回 `false`。这些试验版本均未确认持久化，相关 IPC 入口已从最终代码移除。改用微信私有偏好后，首次启动日志出现 `stage=candidate_persisted feature=emoji`，下一次进程启动出现 `stage=cache_revalidated feature=emoji`。这证明 3200 上该候选的写入、读取和再次完整签名复核；不证明 Emoji 已实际显示，也不能推广至 3183 或其他功能。
 
@@ -475,7 +492,7 @@ Android API 36 的独立 androidTest APK 与模块 APK 使用不同类加载器�
 辅助方法为 `z2.s1.b(Intent): Bundle`，门禁为 `lq1.a.e()/h()/c(): boolean`（均为 static）。
 `key_username`、`key_voice_reply_text` 与两个广播 action 保持不变；消息送达与基线合成回退仍待真机验证。
 
-2026-09-30 的实现优先使用 CarExtender 的原生回复 `PendingIntent`，其次使用通知 actions；没有原生动作时，仅在聊天通知、非空已知会话 key、存在 `contentIntent` 且 `MainHook.isSyntheticReplyAvailable()` 校验通过时提供合成回复。合成代理及转发接收器都携带 `key_username`，会话来自已解析的原生会话或第 3.5 节通知身份 hook，不能从标题、ticker 或通知 id 猜用户名。本次合成回退尚未真机验证。
+2026-09-30 的实现优先使用 CarExtender 的原生回复 `PendingIntent`，其次使用通知 actions；没有原生动作时，仅在聊天通知、非空已知会话 key、存在 `contentIntent` 且 `WeChatReplyRuntime.isSyntheticReplyAvailable()`（原 `MainHook.isSyntheticReplyAvailable()`）校验通过时提供合成回复。合成代理及转发接收器都携带 `key_username`，会话来自已解析的原生会话或第 3.5 节通知身份 hook，不能从标题、ticker 或通知 id 猜用户名。当前回复运行时已统一迁至 `WeChatReplyRuntime`，在 `Application.onCreate` 中单次解析（无 5 秒重试，且 `AMBIGUOUS`/`NO_MATCH` 不再回退 `forPackage()`/`LEGACY`）。
 
 普通模块/仪器测试进程没有 compile-only 的 Xposed API，不能直接加载继承 `XposedModule` 的 `MainHook`。`MessagingBuilder.isSyntheticReplyAvailable()` 对 `NoClassDefFoundError` 返回 false，并记录 `action_synthetic_skipped reason=xposed_api_unavailable`；保持消息重建及原生回复，不添加未经验证的合成入口。该回退不修改微信版本映射或签名门禁，也不向 APK 打包 Xposed API。
 
@@ -503,12 +520,15 @@ Android API 36 的独立 androidTest APK 与模块 APK 使用不同类加载器�
 
 | 功能 | 当前匹配语义 | 未匹配时行为 |
 | --- | --- | --- |
-| 通知栏回复 `WeChatReplyProfile.forPackage()` | 8.0.79 **且** 3182，8.0.77 **且** 3141/3160；8.0.72/8.0.78 保留名称或版本号任一匹配；再校验运行时签名。8.0.79 名称或 3182 代码的错误组合先退回 legacy | 选 legacy 候选并校验；不可用时不开放合成投递 |
-| 图片事件 / 独立大图服务 | 8.0.72 **且** 3085、8.0.77 **且** 3141/3160、8.0.79 **且** 3182；完整签名校验 | 分别不启用对应组件 |
-| 应用内回复事件 | 8.0.72 **且** 3085、8.0.77 **且** 3141/3160、8.0.78 **且** 3180、8.0.79 **且** 3182；完整签名校验 | 保留原轮次行为 |
-| 撤回身份和事件 | 同上五组精确版本；完整字段/方法及事件父类校验 | 不启用精确撤回关联 |
-| 通知 Markdown 展示 | 无新增版本名/版本号匹配或运行时签名校验；适用于既有微信通知重建路径，含上述版本及 legacy 回退；须开启微信通知增强和 `WeChatDecorator.markdown` | 默认关闭；语法不支持、解析达到限制或出现运行时异常时保留原文，不改变其他功能的版本门禁 |
-| 通知原生 Emoji 保留 | 仅版本名 8.0.79 **且**版本码 3182；转换和通知构建方法分别精确校验参数、返回值、非 static / 非 abstract，构建方法取消优化须成功；还须微信通知增强和 `WeChatDecorator.preserve_emoji` 均开启 | 默认关闭；未知组合、签名不符、取消优化/安装失败时保留微信原始转换；不借用回复、图片、应用内回复或撤回画像 |
+| 通知栏回复（`WeChatReplyRuntime` / `WeChatReplyProfile.CANDIDATES`） | 统一单表精确 `versionName && versionCode`（8.0.72/3085、8.0.72/3100、8.0.77/3141、8.0.77/3160、8.0.78/3180、8.0.79/3182、8.0.79/3183、8.0.79/3200、8.0.80/3200、8.0.80/3202、8.0.80/3220），未命中精确码时仅对同 `versionName` 候选做唯一完整签名实验探测；`Application.onCreate` 单次解析（无 5 秒重试） | `AMBIGUOUS` / `NO_MATCH` 直接拒绝，不再回退 `forPackage()`/`LEGACY`；关闭合成投递并保留原生 `PendingIntent` |
+| 图片事件 / 独立大图服务（`WeChatImageProfile.CANDIDATES`） | 统一单表精确 `versionName && versionCode`（8.0.72/3085、8.0.77/3141、8.0.77/3160、8.0.79/3182、8.0.79/3183、8.0.79/3200、8.0.80/3200、8.0.80/3202、8.0.80/3220）+ 同名唯一完整签名实验探测；中图 `resourcePackage`（8.0.79/3182、3183 为 `nw5`，8.0.80/3200、3202 为 `pw5`，8.0.80/3220 为 `jv5`）仅 `EXACT` 启用 | 分别不启用对应组件；`WeChatImageEvents` 部分 hook 安装失败时回滚卸载已装句柄 |
+| 独立原生已读（`WeChatReadEvents`） | 仅精确 `versionName && versionCode`：8.0.79/3182、3183（`storage.l4.b0`）与 8.0.80/3200、3202、3220（`storage.m4.b0`），无同名探测（原应用内发送 observer 已于 3.5.0 移除） | 保留轮次原状态 |
+| 撤回身份和事件（`WeChatRecallEvents`） | 精确 `versionName && versionCode`（8.0.72/3085、8.0.77/3141、8.0.77/3160、8.0.78/3180、8.0.79/3182、8.0.79/3183、8.0.79/3200、8.0.80/3200、8.0.80/3202、8.0.80/3220）+ 同名唯一完整签名实验探测 | 不启用精确撤回关联 |
+| 通知 Markdown / 外观（`NotificationMarkdownHooks` / `NotificationAppearanceHooks`） | 基于 Android Framework 完整签名与去优化校验，无微信版本白名单；受总开关及对应子开关控制 | 默认关闭或保留系统/原文回退，不改变其他功能的版本门禁 |
+| 通知原生 Emoji 保留（`WeChatEmojiHooks`） | 8.0.79（3182/3183/3200，`storage.e9`）与 8.0.80（3200/3202/3220，`storage.f9`）精确匹配 + 同名实验探测；校验双方法签名并取消直接调用者优化 | 默认关闭；未知组合、签名不符、取消优化或安装失败时保留微信原始转换 |
+| 头像 / 语音（`WeChatAvatar` / `WeChatVoiceAdapter`） | 仅精确版本组合，无同名实验探测 | 保留原通知头像或语音占位 |
+| 物理键盘回车交由输入法（`WeChatKeyboardHooks`） | 未混淆 `MMEditText` / `MMCustomEditText.onKeyPreIme` 完整签名校验，无微信版本白名单；独立开关控制 | 默认关闭；类缺失或签名变化跳过对应目标，保留微信原生行为 |
+| ClawBot 转发（`WeChatClawBotForward` / `WeChatClawBotSummary`） | 仅精确 8.0.80/3200、3202、3220；独立开关控制，附发摘要与文字正文分阶段校验并去优化直接调用者 | 默认关闭；签名或安装失败沿用微信原生转发/摘要行为 |
 
 2026-10-23 内置表情名称映射补齐 32 项，已有映射保持不变。在微信 8.0.79 / 3182 的离线源码与资源中确认 `com.tencent.mm.smiley.g.d(String): String` 会在名称缺失时转为 `[表情]`，新增默认关闭的“保留通知原生 Emoji”以避免该上游损失。作用进程仅 `com.tencent.mm` 主进程，安装入口为既有 `Application.onCreate(): void` AFTER；转换函数 BEFORE 只在 `com.tencent.mm.booter.notification.m0.a(com.tencent.mm.storage.e9, long, boolean, boolean, String, int, String, String, Intent, boolean): void` 的 BEFORE/AFTER 线程作用域内返回原始参数，嵌套与异常退出均清理深度。原生方法其他调用者/线程保持不变，开关每次从远程设置读取；schema 7 默认关闭并保留显式选择。安装前取消已核对直接调用者 `m0.a(...)` 的优化，防止内联绕过；部分安装未激活或失败时回退，诊断标签 `WeChat.Emoji` 仅记录 ready/unavailable/unhook_failed 及异常类型，不记录正文。真实表情图片仍为独立待办；源码、完整签名、回调时机、失败行为与回归矩阵见[通知表情调查](wechat-emoji-notifications.md)。ready 日志或构建通过不代表真实通知显示验证完成。
 
@@ -889,22 +909,23 @@ adb -s <设备序列号> shell am instrument --no-hidden-api-checks -w -r -e ver
 
 ```java
 	/** Verified against WeChat <versionName>/<versionCode> on <date>. */
-	private static final WeChatReplyProfile RELEASE_<x>_<y>_<z> = new WeChatReplyProfile(
-			"wechat-<versionName>",
-			new String[] { RECEIVER_CLASS },
+	private static final WeChatReplyProfile RELEASE_<x>_<y>_<z>_<code> = new WeChatReplyProfile(
+			"wechat-<versionName>/<versionCode>",
+			RECEIVER_CANDIDATES,
 			new String[] { "<RemoteInput 辅助类>" },
 			new String[] { "<门禁类>" },
 			new String[] { "<方法 1>", "<方法 2>", "<方法 3>" });
 
-	// forPackage() 的第一行：
-	if ("<versionName>".equals(versionName) || versionCode == <versionCode>L) return RELEASE_<x>_<y>_<z>;
+	// 加入 WeChatReplyProfile.CANDIDATES 统一表（精确 versionName && versionCode）：
+	new WeChatProfileSelector.Candidate<>(
+			RELEASE_<x>_<y>_<z>_<code>.label, "<versionName>", <versionCode>L, RELEASE_<x>_<y>_<z>_<code>)
 ```
 
 规范：
 
-- 标签统一 `wechat-<versionName>`；常量名 `RELEASE_<版本号用下划线>`。
-- 此模板描述现有**通知栏回复候选画像**：历史 8.0.72/8.0.78 版本名或版本号任一命中（`||`）的回退仍保留；同名未知代码的实验性路径须唯一完整签名。未知版本选择 `wechat-legacy` 候选，不能仅凭候选标签声称支持。应用内回复、图片、撤回的已核对精确门禁采用同时匹配（`&&`）；同名未知代码的实验性路径分别按各组件探测，不得复制通知回复的历史 `||`。
-- 新增画像应使用版本名与版本码 `&&` 精确门禁。8.0.77 的 3141/3160 和 8.0.79/3182 已按此规则实现；不得直接复制上面的历史 `||` 模板或探针中的候选映射行。
+- 新增画像统一采用带版本码的标签 `wechat-<versionName>/<versionCode>` 与常量名 `RELEASE_<版本号用下划线>_<versionCode>`（若与同版本名另一构建完全共享签名，可在 `Candidate` 第五参数指定共享 `probeGroup`，避免实验探测重复触发歧义）。
+- `WeChatReplyProfile.CANDIDATES` 是回复画像的唯一候选表（含 `8.0.72/3100` 等已核对构建），同时驱动 `WeChatReplyRuntime`（经 `WeChatProfileSelector` 单次解析）与 `WeChatReplyProfile.forPackage()` 的 `versionName && versionCode` 精确查找；不再使用历史 `||` 任一匹配。
+- `WeChatReplyRuntime` 在 `WeChatProfileSelector.select(...)` 返回 `AMBIGUOUS` 或 `NO_MATCH` 时直接关闭合成回复，不再回退 `forPackage()` 或 `LEGACY` 候选。图片、撤回、独立已读、Emoji、头像、语音及 ClawBot 转发亦各自坚持精确 `&&` 门禁（仅回复、图片、撤回、Emoji 支持同名唯一完整签名实验探测）。
 - `gateMethods` 顺序与接收器调用顺序一致，便于人工比对。
 - 新增画像必须同步在 `WeChatReplyProfileTest` 增加映射断言。
 
@@ -933,14 +954,12 @@ adb -s <设备序列号> shell am instrument --no-hidden-api-checks -w -r -e ver
 `field_msgSvrId:long`、全部读访问器、三个 pipeline 回调目标、路径方法与 static VFS。
 8.0.79/8.0.72 的路径方法依据现有离线源码核对为实例方法；8.0.77 路径方法沿用既有
 参数/返回类型校验，其 static/instance 修饰符没有新增离线证据，不作已验证声明。
-所有 hook 安装完成前回调均 inert；任何安装失败使 `available=false`，失败批次回调
-即使随后重试成功也保持 inert。ready 日志增加 `match=exact/experimental`。
+所有 hook 安装完成前回调均 inert；任何安装失败使 `active=false`、`available=false`，并逆序回滚卸载（`unhook`）该批次已安装的句柄（清理异常记录 `events_unhook_failed`）。ready 日志增加 `match=exact/experimental`。
 
 大图组件独立解析 static kernel/service getter、唯一非 static 数据库字段、实例 query、
 service base 与 service/implementation、download interface 与 implementation 的继承关系、
 实例下载 getter、完整 `b(...) : int`、非抽象 `MsgIdTalker(long,String)`、callback interface 和 static WXGF decoder。探测只做反射，
-不构造消息对、不查询数据、不获取服务、不触发下载或更改通知。候选正缓存写入
-微信应用自身私有偏好，并在每个新进程重验；缓存不可用时仍执行现场签名探测。
+不构造消息对、不查询数据、不获取服务、不触发下载或更改通知。候选正缓存经 `WeChatProfileSelector.sharedPreferencesCache(...)` 以 `.apply()` 写入微信应用自身私有偏好（`nevo_wechat_profile_cache`），并在每个新进程重验；缓存不可用时仍执行现场签名探测。
 
 现有图片预览和大图开关继续分别控制安装；本地图片优先、缩略图和等待超时回退保持不变。
 失败诊断保留 `events_unavailable` / `large_unavailable` 与原因或 stage/type。
@@ -952,7 +971,7 @@ service base 与 service/implementation、download interface 与 implementation 
 
 微信主进程的通知栏合成回复（已知画像、legacy 回退及同版本名未知代码的实验性候选）现在统一要求接收器继承 `android.content.BroadcastReceiver`、类为 public 且非 abstract，并具有 public 无参数构造函数；入口仍为 public、非 static、非 abstract 的 `onReceive(android.content.Context, android.content.Intent): void`。构造检查仅用反射读取描述符，不创建接收器或派发消息，对齐实际 `getDeclaredConstructor().newInstance()` 不调用 `setAccessible` 的派发约束。RemoteInput helper 和三道 static boolean 无参车载门禁的原有完整签名校验不变。
 
-`Application.onCreate(): void` AFTER 的初始化只有在该画像接收器 hook 成功且三道门禁全部安装成功后，`MainHook.isSyntheticReplyAvailable()` 才返回 true；接收器 hook 失败保留 `hookAutoReplyReceiver failed` 诊断并关闭合成动作，不能仅凭 `profile_ready` 或门禁 ready 判为可用。原生 `PendingIntent` 回复独立于上述条件，现有聊天、会话 key、contentIntent 和功能开关条件继续生效；应用内回复、图片和撤回也各自独立。版本名与代码的既有精确/OR/legacy 规则以及同名未知代码唯一匹配规则不变。
+`Application.onCreate(): void` AFTER 的初始化（现由 `WeChatReplyRuntime.install(...)` 承担）只有在该画像接收器 hook 成功且三道门禁全部安装成功后，`WeChatReplyRuntime.isSyntheticReplyAvailable()`（原 `MainHook.isSyntheticReplyAvailable()`）才返回 true；接收器 hook 失败保留 `hookAutoReplyReceiver failed` 诊断并关闭合成动作，不能仅凭 `profile_ready` 或门禁 ready 判为可用。原生 `PendingIntent` 回复独立于上述条件，现有聊天、会话 key、contentIntent 和功能开关条件继续生效；图片、独立已读和撤回也各自独立。当前回复运行时统一基于 `WeChatReplyProfile.CANDIDATES` 执行精确匹配或同版本名唯一完整签名探测，`AMBIGUOUS`/`NO_MATCH` 不再回退 `forPackage()`/`LEGACY`。
 
 主机回归覆盖 receiver hook 未成功而门禁已 ready、成功状态恢复，以及 abstract、无无参构造、private 无参构造和非 public 接收器的拒绝；覆盖构造与安装门禁不代表消息已送达。3183 仍无 APK 来源、SHA-256 或反编译证据，本轮未安装设备、未验证运行时 hook、真实回复或 OEM 展示。
 

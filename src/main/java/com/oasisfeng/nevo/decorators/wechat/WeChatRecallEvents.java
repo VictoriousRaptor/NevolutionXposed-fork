@@ -11,6 +11,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -21,6 +22,27 @@ final class WeChatRecallEvents {
     interface NameResolver { Class<?> find(String name) throws ClassNotFoundException; }
     interface Hooker { Runnable hook(Method method, XC_MethodHook callback) throws Throwable; }
     static final String VERIFIED_KEY = "nevo.wechat.verifiedNotificationKey";
+
+    /** Process-local, bounded recall IDs scoped to the verified talker rather than notification ID. */
+    static final class RecallIndex {
+        private final Map<String, RecallHistory> conversations = new LinkedHashMap<>();
+        synchronized void add(String talker, long id) {
+            if (talker == null || talker.isEmpty() || id <= 0) return;
+            RecallHistory history = conversations.remove(talker);
+            if (history == null) history = new RecallHistory();
+            history.add(id); conversations.put(talker, history);
+            while (conversations.size() > 64) conversations.remove(conversations.keySet().iterator().next());
+        }
+        synchronized long[] ids(String talker) {
+            RecallHistory history = conversations.get(talker);
+            return history == null ? new long[0] : history.ids();
+        }
+        synchronized boolean contains(String talker, long id) {
+            RecallHistory history = conversations.get(talker);
+            return history != null && history.contains(id);
+        }
+    }
+
     private final RecallIndex index = new RecallIndex();
     private volatile boolean ready;
     private volatile String lastHookFailureType;
@@ -200,7 +222,8 @@ final class WeChatRecallEvents {
                     n.extras.putString(NotificationMessages.KEY, key);
                     n.extras.putBoolean(VERIFIED_KEY, true);
                     n.extras.putLong(NotificationMessages.SERVER_ID, id);
-                    n.extras.putLongArray(NotificationMessages.RECALLED_IDS, index.ids(key));
+                    long[] recalled = index.ids(key);
+                    if (recalled.length > 0) n.extras.putLongArray(NotificationMessages.RECALLED_IDS, recalled);
                     boolean isRecalled = index.contains(key, id);
                     n.extras.putBoolean(NotificationMessages.RECALL_PROMPT, isRecalled);
                     if (!isRecalled) n.extras.remove(WeChatDecorator.EXTRA_SUPPRESSED_RECALL);

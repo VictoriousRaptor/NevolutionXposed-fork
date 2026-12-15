@@ -36,7 +36,7 @@ final class NotificationRemovalRead {
         if (notification == null || notification.extras == null) return;
         long token = notification.extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN);
         if (token == 0) return;
-        request(context, removed, reason);
+        requestValidated(context, removed, notification, reason, token);
         Intent reset = new Intent(WeChatNotificationRemoval.ACTION_RESET_ROUND)
                 .setPackage(WeChatDecorator.WECHAT_PACKAGE)
                 .putExtra(WeChatNotificationRemoval.EXTRA_NOTIFICATION_ID, removed.getId())
@@ -51,13 +51,24 @@ final class NotificationRemovalRead {
     }
 
     /** A true result means send returned normally, not that WeChat completed its read operation. */
-    @SuppressLint("NewApi") // getUid() already exists as a public hidden method on API 26; the caller runs in SystemUI.
     static boolean request(Context context, StatusBarNotification removed, int reason) {
         if (context == null || removed == null) return false;
         try {
             Notification notification = removed.getNotification();
-            if (notification == null || notification.extras == null || !shouldRequest(reason, notification.flags,
-                    notification.extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN))) return false;
+            if (notification == null || notification.extras == null) return false;
+            long token = notification.extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN);
+            return requestValidated(context, removed, notification, reason, token);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "source=removal_read_failed type=" + failure.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    @SuppressLint("NewApi") // getUid() already exists as a public hidden method on API 26; the caller runs in SystemUI.
+    private static boolean requestValidated(Context context, StatusBarNotification removed,
+            Notification notification, int reason, long token) {
+        if (!shouldRequest(reason, notification.flags, token)) return false;
+        try {
             Bundle extensions = notification.extras.getBundle("android.car.EXTENSIONS");
             Bundle conversation = extensions == null ? null : extensions.getBundle("car_conversation");
             Parcelable nativeRead = conversation == null ? null : conversation.getParcelable("on_read");

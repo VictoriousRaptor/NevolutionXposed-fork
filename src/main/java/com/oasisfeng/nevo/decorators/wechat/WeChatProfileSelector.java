@@ -1,9 +1,11 @@
 package com.oasisfeng.nevo.decorators.wechat;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import com.oasisfeng.nevo.xposed.compat.XposedBridge;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -47,10 +49,26 @@ public final class WeChatProfileSelector {
         }
     }
     public interface Probe<P> { boolean valid(P profile) throws Throwable; }
+    public static final String CACHE_GROUP = "nevo_wechat_profile_cache";
     public interface Cache {
         String read(String feature, BuildId build, int revision);
         void write(String feature, BuildId build, int revision, String candidateId);
         void remove(String feature, BuildId build, int revision);
+    }
+    /** Stores non-sensitive candidate IDs in the hooked WeChat app's private preference group. */
+    public static Cache sharedPreferencesCache(SharedPreferences preferences) {
+        Objects.requireNonNull(preferences);
+        return new Cache() {
+            @Override public String read(String feature, BuildId build, int revision) {
+                return preferences.getString(cacheKey(feature, build, revision), null);
+            }
+            @Override public void write(String feature, BuildId build, int revision, String candidateId) {
+                preferences.edit().putString(cacheKey(feature, build, revision), candidateId).apply();
+            }
+            @Override public void remove(String feature, BuildId build, int revision) {
+                preferences.edit().remove(cacheKey(feature, build, revision)).apply();
+            }
+        };
     }
     public static final class Selection<P> {
         public final P profile;
@@ -112,7 +130,11 @@ public final class WeChatProfileSelector {
         return new Selection<>(matched, MatchKind.EXPERIMENTAL);
     }
     private static <P> boolean valid(Probe<P> probe, Candidate<P> candidate) {
-        try { return probe.valid(candidate.profile); } catch (Throwable ignored) { return false; }
+        try { return probe.valid(candidate.profile); }
+        catch (Throwable failure) {
+            XposedBridge.rethrowFrameworkError(failure);
+            return false;
+        }
     }
     private static void diagnostic(String stage, String feature) {
         try { android.util.Log.i("WeChat.ProfileCache", "stage=" + stage + " feature=" + feature); }

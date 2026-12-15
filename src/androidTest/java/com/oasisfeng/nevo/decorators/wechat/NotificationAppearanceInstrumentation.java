@@ -61,7 +61,7 @@ final class NotificationAppearanceInstrumentation {
                     "native group icon and app badge layout not selected");
             profile.shortcutIcon.set(style, null);
             notice.extras.putBoolean("android.isGroupConversation", false);
-            notice.extras.putInt(ConversationClassification.TYPE, ConversationTypePolicy.BOT);
+            notice.extras.putInt(ConversationClassification.TYPE, ConversationManager.Conversation.TYPE_BOT);
             WeChatNotificationAppearance.useNativeAvatar(profile, style, notice);
             check(profile.shortcutIcon.get(style) == null, "bot received private avatar policy");
 

@@ -19,7 +19,7 @@
 
 ## 验证范围
 
-ClawBot 转发专用入口与附发摘要发送各有独立画像，覆盖 **8.0.80 / 3200、3202、3220**。转发页、入口配置、附发文本的 DEX 核对、运行时签名及消息处理边界见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
+ClawBot 转发专用入口、附发摘要抑制与文字转发保留正文各有独立画像，覆盖 **8.0.80 / 3200、3202、3220**。转发页、入口配置、附发文本及文字正文处理的 DEX 核对、运行时签名及消息处理边界见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
 
 主机单元测试 383 项通过。Debug、androidTest、Release 构建通过，三个 APK 均通过签名校验并匹配既有 release 证书。在指定真机用单独的 app_process 进程运行模块的 WeChatDescriptorChecks，加载已安装微信的类，42 项描述符检查通过。临时检查文件已清理。中图资源路径及图片字段顺序另做了 DEX 核对。
 

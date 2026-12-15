@@ -19,7 +19,7 @@ device or the WeChat installation.
 #>
 [CmdletBinding()]
 param(
-    [string]   $AdbPath  = (Join-Path $env:USERPROFILE 'scoop\apps\android-clt\current\platform-tools\adb.exe'),
+    [string]   $AdbPath  = $null,
     [string]   $JadxPath = 'jadx',
     [string]   $OutRoot  = (Join-Path (Split-Path -Parent $PSScriptRoot) '.debug-artifacts\device'),
     [string]   $Package  = 'com.tencent.mm',
@@ -47,7 +47,22 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'wechat-profile-proposal.ps1')
 
-if (-not (Test-Path -LiteralPath $AdbPath)) { throw "adb not found: $AdbPath" }
+if (-not $AdbPath) {
+    $adbCommand = Get-Command adb -ErrorAction SilentlyContinue
+    if ($adbCommand) {
+        $AdbPath = $adbCommand.Source
+    } else {
+        $sdkCandidates = @(
+            $(if ($env:ANDROID_HOME) { Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe' }),
+            $(if ($env:ANDROID_SDK_ROOT) { Join-Path $env:ANDROID_SDK_ROOT 'platform-tools\adb.exe' }),
+            $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe' })
+        ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+        $AdbPath = $sdkCandidates | Select-Object -First 1
+    }
+}
+if (-not $AdbPath -or (-not (Test-Path -LiteralPath $AdbPath) -and -not (Get-Command $AdbPath -ErrorAction SilentlyContinue))) {
+    throw "adb not found: $AdbPath (add adb to PATH, set ANDROID_HOME/ANDROID_SDK_ROOT, or pass -AdbPath)"
+}
 
 if ($RunTests) { $ProbeProfile = $true }
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -129,7 +144,7 @@ if ($Decompile) {
     if (-not (Test-Path -LiteralPath $baseApk)) { throw 'base.apk is missing; cannot decompile.' }
     $sources = Join-Path $out 'sources'
     Write-Host 'Decompiling base.apk with JADX (this can take several minutes)...'
-    & $JadxPath -d $sources --no-res $baseApk
+    & $JadxPath --rename-flags none -d $sources --no-res $baseApk
     if ($LASTEXITCODE -ne 0) { throw "jadx failed with exit code $LASTEXITCODE" }
 
     $anchorFile = Join-Path $out 'anchors.txt'
@@ -187,7 +202,7 @@ if ($ProbeProfile) {
         $descriptor = 'L' + ($ClassName -replace '\.', '/') + ';'
         $dexHits = @(& rg --no-heading -l -a -F $descriptor $dexFiles 2>$null)
         foreach ($dex in $dexHits) {
-            & $JadxPath --no-res -j 8 -d $probeSources --single-class $ClassName $dex *> $null
+            & $JadxPath --rename-flags none --no-res -j 8 -d $probeSources --single-class $ClassName $dex *> $null
             if (Test-Path -LiteralPath $target) { return $target }
         }
         return $null

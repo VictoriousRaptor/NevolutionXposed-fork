@@ -76,7 +76,7 @@ final class WeChatReadEvents {
             return true;
         } catch (Throwable failure) {
             active.set(false);
-            if (unhook != null) try { unhook.run(); } catch (Throwable ignored) { }
+            if (unhook != null) try { unhook.run(); } catch (Throwable ignored) { XposedBridge.rethrowFrameworkError(ignored); }
             XposedBridge.rethrowFrameworkError(failure);
             lastHookFailureType = failure.getClass().getSimpleName();
             return false;
@@ -93,9 +93,9 @@ final class WeChatReadEvents {
                     Collections.synchronizedMap(new WeakHashMap<>());
 
             @Override protected void beforeHookedMethod(MethodHookParam param) {
-                captured.remove(param);
                 if (!active.get() || param.thisObject == null || param.args == null || param.args.length != 1
                         || !(param.args[0] instanceof String) || ((String) param.args[0]).isEmpty()) return;
+                captured.remove(param);
                 try {
                     Runnable commit = listener.capture((String) param.args[0]);
                     if (commit != null) {
@@ -109,8 +109,9 @@ final class WeChatReadEvents {
             }
 
             @Override protected void afterHookedMethod(MethodHookParam param) {
+                if (!active.get()) return;
                 Runnable commit = captured.remove(param);
-                if (!active.get() || commit == null) return;
+                if (commit == null) return;
                 if (param.hasThrowable() || !Boolean.TRUE.equals(param.getResult())) {
                     log("read_event_ignored", "reason=unsuccessful throwable=" + param.hasThrowable());
                     return;

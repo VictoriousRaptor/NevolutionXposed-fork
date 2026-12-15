@@ -11,22 +11,27 @@ import java.util.List;
 final class ImageEventIndex {
 	static final int CAPACITY = 64;
 	static final long TTL_MS = 30000;
+	static final long RECENT_WINDOW_MS = 2000;
 	/** WeChat's own notification timestamp lags the message by seconds, so observation time is the primary anchor. */
 	static final long OBSERVED_WINDOW_MS = 5000;
 	private final LinkedHashMap<String, Entry> entries = new LinkedHashMap<>();
 
-	synchronized void put(String talker, long messageId, long created, List<String> paths, long now) {
-		put(talker, messageId, 0, created, paths, now);
+	/** Tolerates either timestamp being expressed in seconds or milliseconds; the window itself stays absolute. */
+	static boolean isRecent(long messageTime, long notificationTime) {
+		if (messageTime <= 0 || notificationTime <= 0) return false;
+		return near(messageTime, notificationTime)
+				|| near(messageTime, notificationTime * 1000)
+				|| near(messageTime * 1000, notificationTime);
+	}
+
+	private static boolean near(long actual, long expected) {
+		return actual >= expected - RECENT_WINDOW_MS && actual <= expected + RECENT_WINDOW_MS;
 	}
 
 	synchronized void put(String talker, long messageId, long msgSvrId, long created, List<String> paths, long now) {
 		List<Path> ranked = new ArrayList<>();
 		for (String path : paths) ranked.add(new Path(path, ImagePreviewPolicy.QUALITY_UNKNOWN));
 		putRanked(talker, messageId, msgSvrId, created, ranked, now);
-	}
-
-	synchronized void putRanked(String talker, long messageId, long created, List<Path> paths, long now) {
-		putRanked(talker, messageId, 0, created, paths, now);
 	}
 
 	synchronized void putRanked(String talker, long messageId, long msgSvrId, long created, List<Path> paths, long now) {
@@ -51,10 +56,6 @@ final class ImageEventIndex {
 	}
 
 	/** Stores message identity before the image pipeline publishes any path. */
-	synchronized void putIdentity(String talker, long messageId, long msgSvrId, long created, long now) {
-		putIdentity(talker, messageId, msgSvrId, created, now, null);
-	}
-
 	synchronized void putIdentity(String talker, long messageId, long msgSvrId, long created, long now, Object message) {
 		prune(now);
 		if (talker == null || talker.isEmpty() || messageId <= 0 || msgSvrId <= 0) return;
@@ -87,13 +88,9 @@ final class ImageEventIndex {
 		return result;
 	}
 
-	synchronized Entry select(String talker, long notificationTime, long observedAt, long now) {
-		return select(talker, 0, notificationTime, observedAt, now);
-	}
-
-	Entry select(String talker, ImageNotificationIdentity identity, long notificationTime, long observedAt, long now) {
-		if (identity != null && !identity.talker.equals(talker)) return null;
-		return select(talker, identity == null ? 0 : identity.serverId, notificationTime, observedAt, now);
+	Entry select(String talker, ImagePreviewLoader.Identity identity, long notificationTime, long observedAt, long now) {
+		if (identity != null && !identity.talker().equals(talker)) return null;
+		return select(talker, identity == null ? 0 : identity.serverId(), notificationTime, observedAt, now);
 	}
 
 	/** Counts only metadata, for diagnosing a rejected selection without exposing identities or paths. */
@@ -106,7 +103,7 @@ final class ImageEventIndex {
 			sameTalker++;
 			if (!matches(entry, notificationTime, observedAt)) continue;
 			boolean timeMatch = entry.created > 0 && notificationTime > 0
-					&& ImageCandidateSelector.isRecent(entry.created, notificationTime);
+					&& isRecent(entry.created, notificationTime);
 			if (entry.paths.isEmpty()) {
 				matchingWithoutPaths++;
 				if (timeMatch) timeWithoutPaths++;
@@ -121,7 +118,7 @@ final class ImageEventIndex {
 	}
 
 	private static boolean matches(Entry entry, long notificationTime, long observedAt) {
-		if (entry.created > 0 && notificationTime > 0 && ImageCandidateSelector.isRecent(entry.created, notificationTime)) return true;
+		if (entry.created > 0 && notificationTime > 0 && isRecent(entry.created, notificationTime)) return true;
 		return Math.abs(entry.observed - observedAt) <= OBSERVED_WINDOW_MS;
 	}
 

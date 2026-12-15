@@ -5,8 +5,10 @@
 ## 功能
 
 - 微信通知栏直接回复（内置微信 8.0.72 / 8.0.76 / 8.0.77 / 8.0.78 / 8.0.79 / 8.0.80 版本适配）
-- 微信回复、图片、撤回和原生已读各有独立的版本与签名门禁。应用内发送状态观察已移除。微信 8.0.80 的手机及平板适配见 [8.0.80 记录](docs/wechat-8.0.80-findings.md)。当前模块版本为 **3.7.0 / versionCode 23**。
+- 微信回复、图片、撤回和原生已读各有独立的版本与签名门禁。应用内发送状态观察已移除。微信 8.0.80 的手机及平板适配见 [8.0.80 记录](docs/wechat-8.0.80-findings.md)。当前模块版本为 **3.8.0 / versionCode 24**。
 - 微信聊天输入框物理键盘回车交由输入法处理（独立开关，默认关闭）：在 Pre-IME 阶段精准放行聊天主输入框的物理键盘 `Enter` / 小键盘 `Enter` 与 `Shift + Enter`（以及不抢占 `Ctrl + Enter`），避免平板/大屏模式下微信强行抢回车直发，同时保留输入法候选上屏、空闲换行与 `IME_ACTION_SEND` 发送。
+- 微信 8.0.80 ClawBot 转发增强（独立开关 `WeChatDecorator.clawbot_forward`，默认关闭，精确适配 `8.0.80/3200`、`3202`、`3220`）：恢复转发选人页的原生 ClawBot 入口标记与配置开关，跳过单图/文件/视频/应用消息随原内容附发的冗余文本摘要，并在转发文字给 ClawBot 时保留原始正文，详见 [ClawBot 普通转发记录](docs/wechat-8.0.80-clawbot-forward-findings.md)。
+- 统一关闭跳过安装启动门禁：`com.android.systemui` 与 `com.tencent.mm` 进程启动时读取配置快照，关闭对应功能即跳过类查找、ART `deoptimize` 与 hook 安装（全部开关关闭时在微信进程零 hook 注入）；从关闭转为开启需重启对应目标进程。
 - 微信 8.0.77/3141、3160 图片/大图与撤回画像已补齐；3141 已安装并通过签名及 hook 检查，真实消息行为待验收，见 [适配记录](docs/wechat-8.0.77-findings.md)。
 - 微信 Car Mode 检查绕过与 RemoteInput 回复结果转发
 - 文字与媒体占位统一会话历史，媒体到达即时展示；保留通知原文、非回复操作及现有图片预览。点击移除时尝试原生已读，划除/清空与回复沿用各自已读链路，验证边界见[通知历史策略](docs/notification-history-policy.md)。
@@ -35,7 +37,7 @@
 构建环境：
 
 - JDK 17
-- Android SDK Platform 37
+- Android SDK Platform 37.2
 - Android SDK Build Tools 36.0.0
 - Android Gradle Plugin 9.1.1
 - Gradle 9.3.1（Wrapper 自动获取）
@@ -96,7 +98,8 @@ src/main/java/com/oasisfeng/nevo/
 
 - [3.5.0 版本说明](docs/release-3.5.0.md)：通知轮次、原生已读观察、回复回显与验证范围。
 - [3.4.0 版本说明](docs/release-3.4.0.md)：媒体功能移除、兼容修复、图片缓存及验证边界。
-- [项目全局修改计划](docs/project-modification-plan.md)：当前后续工作的顺序、范围与验收条件。
+- [微信 8.0.80 ClawBot 普通转发记录](docs/wechat-8.0.80-clawbot-forward-findings.md)：ClawBot 转发入口、附发摘要抑制与文字正文保留的签名核对与验证边界。
+- [通知历史策略](docs/notification-history-policy.md)：通知轮次、回复回显、点击/划除已读与去重契约。
 - [微信版本适配手册](docs/wechat-version-adaptation-playbook.md)：微信新版本的一次性适配 Runbook、版本敏感点总表与验收矩阵。
 - [微信通知回复调试说明](docs/wechat-reply-debug.md)：回复链路的诊断阶段、日志规范与隐私红线。
 - [CI 与发布配置](docs/ci-release.md)：签名密钥与 Release 流程。
@@ -106,6 +109,13 @@ src/main/java/com/oasisfeng/nevo/
 独立媒体通知样式增强已于 2026-10-24 移除。下列历史版本中的媒体样式说明仅表示当时的实现，微信媒体消息的内联回复继续保留。
 
 记录按同一版本号的维护阶段归纳；一个版本可能对应多个 `build` 标签，功能归属以实际构建版本为准。
+
+### v3.8.0（2026-12-15）
+
+- 微信 8.0.80（`3200`/`3202`/`3220`）ClawBot 普通转发增强（独立开关 `WeChatDecorator.clawbot_forward`，默认关闭）：恢复转发选人页原生 ClawBot 入口，跳过受支持媒体的冗余附发摘要，并在转发文字消息时保留原始正文。
+- 新增统一启动门禁（`RemotePreferenceStore.StartupFlags`）：`com.android.systemui` 与 `com.tencent.mm` 启动时读取配置快照，关闭对应功能即跳过类查找、ART `deoptimize` 与 hook 安装（全部开关关闭时在微信进程零 hook 注入）。
+- 全面代码审查与精简重构：独立抽出 `WeChatReplyRuntime`（移除 5 秒轮询与 `LEGACY` 回退），合并 13 个过细微类，统一 `XposedBridge`、`WeChatProfileSelector.sharedPreferencesCache` 与各类 hook 签名校验流程；补齐 `XposedFrameworkError` 透传、并发锁与图像/语音生命周期修复，移除无用 Debug 缩放测试页面并同步文档与版本基线。
+- 版本号升级为 3.8.0 / versionCode 24。
 
 ### v3.7.0（2026-12-01）
 

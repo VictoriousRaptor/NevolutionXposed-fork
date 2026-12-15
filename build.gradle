@@ -25,7 +25,7 @@ if (!releaseSigningConfigured) {
 	logger.warn('Release signing is not configured: debug uses the default debug key and cannot replace a release-signed installation.')
 }
 
-if (! project.plugins.hasPlugin("com.android.feature")) apply plugin: 'com.android.application'
+apply plugin: 'com.android.application'
 
 android {
 	namespace 'com.oasisfeng.nevo.xposed'
@@ -35,8 +35,8 @@ android {
 	defaultConfig {
 		minSdk 26
 		targetSdk 34
-		versionCode 23
-		versionName "3.7.0"
+		versionCode 24
+		versionName "3.8.0"
 		buildConfigField 'boolean', 'IMAGE_DIAGNOSTICS', 'false'
 		testInstrumentationRunner "com.oasisfeng.nevo.decorators.wechat.MessageIdentityInstrumentation"
 	}

@@ -93,4 +93,19 @@ public class VoiceTranscriptionQueueTest {
         for (int i = 2; i <= 65; i++) queue.submit(id(i), new Native(), () -> true, text -> {});
         first.callback.accept("evicted"); loop.advance(0);
     }
+    @Test public void ttlEvictionClearsActiveTaskSoNewSubmissionStartsImmediately() {
+        Loop loop = new Loop(); VoiceTranscriptionQueue queue = new VoiceTranscriptionQueue(() -> loop.now, loop);
+        Native first = new Native(), second = new Native(); List<String> results = new ArrayList<>();
+        queue.submit(id(1), first, () -> true, text -> fail("Expired active task published"));
+        loop.advance(0);
+        assertEquals(1, first.requests);
+        loop.now += VoiceTranscriptionQueue.TTL;
+        queue.submit(id(2), second, () -> true, results::add);
+        loop.advance(0);
+        assertEquals(1, second.requests);
+        first.callback.accept("stale"); loop.advance(0);
+        assertTrue(results.isEmpty());
+        second.callback.accept("fresh"); loop.advance(0);
+        assertEquals(List.of("fresh"), results);
+    }
 }

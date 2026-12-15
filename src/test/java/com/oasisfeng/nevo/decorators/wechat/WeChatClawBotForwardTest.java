@@ -45,6 +45,7 @@ public class WeChatClawBotForwardTest {
 
     @Test public void leavesOtherContactPickersAlone() {
         String action = profile("8.0.80", 3202).forwardAction();
+        assertFalse(restoreEntryFlag(null, action));
         for (Intent intent : List.of(new Intent(), picker("example.ContactAction"))) {
             assertFalse(restoreEntryFlag(intent, action));
             assertFalse(intent.hasExtra(ENTRY));

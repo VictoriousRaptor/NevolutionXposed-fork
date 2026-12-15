@@ -48,4 +48,22 @@ final class WeChatReflect {
 			throw new IllegalStateException("Abstract method: " + name);
 		return method;
 	}
+
+	static Method declaredMethod(Class<?> owner, String name, Class<?> returns, boolean isStatic,
+								 Class<?>... parameters) throws NoSuchMethodException {
+		Method method = owner.getDeclaredMethod(name, parameters);
+		int modifiers = method.getModifiers();
+		if (method.getReturnType() != returns || Modifier.isStatic(modifiers) != isStatic
+				|| Modifier.isAbstract(modifiers)) throw new NoSuchMethodException(method.toString());
+		method.setAccessible(true);
+		return method;
+	}
+
+	static Field declaredField(Class<?> owner, String name, Class<?> type) throws NoSuchFieldException {
+		Field field = owner.getDeclaredField(name);
+		if (field.getType() != type || Modifier.isStatic(field.getModifiers()))
+			throw new NoSuchFieldException(field.toString());
+		field.setAccessible(true);
+		return field;
+	}
 }

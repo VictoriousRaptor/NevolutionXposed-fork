@@ -31,7 +31,7 @@ final class InitialAvatarInstrumentation {
                 lookup.set(avatarsField.get(local), ColdAvatar.class.getMethod("a", String.class));
                 Field gateField = WeChatDecorator.Local.class.getDeclaredField("initialAvatars");
                 gateField.setAccessible(true);
-                InitialAvatarGate<?, ?, ?> gate = (InitialAvatarGate<?, ?, ?>) gateField.get(local);
+                WeChatAvatar.InitialGate<?, ?, ?> gate = (WeChatAvatar.InitialGate<?, ?, ?>) gateField.get(local);
                 NotificationManager manager = context.getSystemService(NotificationManager.class);
                 Notification a = raw(context, 1001, "A");
                 Notification b = raw(context, 1002, "B");

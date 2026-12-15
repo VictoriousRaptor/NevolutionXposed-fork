@@ -70,6 +70,8 @@ public class WeChatClawBotSummaryTest {
         // Missing parameters or content expose any attempt to classify these sends.
         assertEquals(false, scope.withAppSend(resolved, null, skipsSummary));
         enabled.set(true);
+        assertEquals(false, scope.withAppSend(resolved, null, skipsSummary));
+        assertEquals(false, scope.withAppSend(resolved, new Params(BOT, null), skipsSummary));
         assertEquals(false, scope.withAppSend(resolved, new Params("fixture@chatroom", null), skipsSummary));
         assertEquals(true, scope.withAppSend(resolved, new Params(BOT, new Content(6)), skipsSummary));
         assertEquals(false, scope.withAppSend(resolved, new Params(BOT, new Content(19)), skipsSummary));
@@ -79,9 +81,15 @@ public class WeChatClawBotSummaryTest {
     @Test public void scopesOriginalTextToClawBotOutsideRecordSending() throws Throwable {
         WeChatClawBotSummary.Scope scope = new WeChatClawBotSummary.Scope(() -> true);
         scope.ready = true;
+        assertEquals(NATIVE, scope.withText(BOT, TEXT_SOURCE, scope::textRoute));
+        scope.textReady = true;
         assertEquals(TEXT_SOURCE, scope.withText(BOT, TEXT_SOURCE, scope::textRoute));
         assertEquals(TEXT_PREPARED, scope.withText(BOT, TEXT_PREPARED, scope::textRoute));
         assertEquals(NATIVE, scope.withText("fixture@chatroom", TEXT_SOURCE, scope::textRoute));
+        assertEquals(TEXT_SOURCE, scope.withText(BOT, TEXT_SOURCE, () -> {
+            assertEquals(NATIVE, scope.withText("fixture@chatroom", TEXT_SOURCE, scope::textRoute));
+            return scope.textRoute();
+        }));
         assertEquals(NATIVE, scope.withRoute(RECORD, () -> scope.withText(BOT, TEXT_SOURCE, scope::textRoute)));
         assertEquals(NATIVE, scope.textRoute());
     }
@@ -97,6 +105,9 @@ public class WeChatClawBotSummaryTest {
         TextMessage text = new TextMessage(true, "fixture:\n  line 1\nline 2  ", 0, "fixture@chatroom");
         assertEquals("", methods.replacement(TEXT_PREPARED, text));
         assertEquals("  line 1\nline 2  ", methods.replacement(TEXT_SOURCE, text));
+        assertNull(methods.replacement(RECORD, text));
+        assertNull(methods.replacement(APP_PAYLOAD, text));
+        assertNull(methods.replacement(null, text));
         assertNull(methods.replacement(TEXT_SOURCE, new TextMessage(false, "media", 0, "fixture@chatroom")));
     }
 

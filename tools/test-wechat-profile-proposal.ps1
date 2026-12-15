@@ -16,7 +16,7 @@ __MAPPINGS__
         return null;
     }
     public static void main(String[] args) {
-        if (select("8.0.77", 3160) == null) throw new AssertionError("exact build rejected");
+        if (select("8.0.77", 3160) == null || !"wechat-8.0.77/3160".equals(select("8.0.77", 3160).label)) throw new AssertionError("exact build rejected");
         if (select("8.0.77", 3141) != null) throw new AssertionError("different build accepted");
         if (select("8.0.78", 3160) != null) throw new AssertionError("different version accepted");
         if (select("8.0.77.dev", 3160) != null) throw new AssertionError("unverified variant accepted");
@@ -34,7 +34,7 @@ $other = New-WeChatReplyProfileProposal -VersionName '8.0.77' -VersionCode 3141 
 $source = $source.Replace(($proposal.ConstLines -join "`n"), (($proposal.ConstLines + $other.ConstLines) -join "`n"))
 $source = $source.Replace($proposal.MappingLine, ($proposal.MappingLine + "`n" + $other.MappingLine))
 $source = $source.Replace('if (select("8.0.77", 3141) != null) throw new AssertionError("different build accepted");',
-    'if (select("8.0.77", 3141) == null || !"wechat-8.0.77-3141".equals(select("8.0.77", 3141).label)) throw new AssertionError("second build mapping lost");')
+    'if (select("8.0.77", 3141) == null || !"wechat-8.0.77/3141".equals(select("8.0.77", 3141).label)) throw new AssertionError("second build mapping lost");')
 Set-Content -LiteralPath $javaFile -Value $source -Encoding utf8NoBOM
 & javac -encoding UTF-8 -d $OutDir $javaFile
 if ($LASTEXITCODE -ne 0) { throw 'Same-name builds produced conflicting constants' }

@@ -17,8 +17,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import io.github.libxposed.api.XposedInterface;
+
 /** Version-checked adapters for WeChat's thumbnail pipeline; never invokes a download. */
 final class WeChatImageEvents {
+	private static final String[] THUMB_PATH_KEYS = {
+			"key_write_hd_thumb_path", "key_hd_thumb_path", "key_write_thumb_path", "key_thumb_path"
+	};
 	final ImageEventIndex index = new ImageEventIndex();
 	private volatile boolean available;
 	private Method realPath;
@@ -29,7 +34,7 @@ final class WeChatImageEvents {
 		if (midImagePath == null || event.message == null) return null;
 		try { return midImagePath.resolve(event); }
 		catch (ReflectiveOperationException | RuntimeException failure) {
-			log("mid_path_failed", "type=" + failure.getClass().getSimpleName());
+			if (BuildConfig.DEBUG) log("mid_path_failed", "type=" + failure.getClass().getSimpleName());
 			return null;
 		}
 	}
@@ -77,22 +82,21 @@ final class WeChatImageEvents {
 			stage = "signature";
 			Resolved resolved = resolvedByLabel.get(profile.label);
 			if (resolved == null) resolved = resolve(profile, resolver);
-			String resourcePackage = null;
-			if ("8.0.79".equals(build.versionName) && build.versionCode == 3183) resourcePackage = "nw5";
-			if ("8.0.80".equals(build.versionName) && build.versionCode == 3220) resourcePackage = "jv5";
-			if ("8.0.80".equals(build.versionName) && (build.versionCode == 3200 || build.versionCode == 3202)) resourcePackage = "pw5";
-			if (resourcePackage != null) {
-				try { midImagePath = resolveMidImage(loader, resolved, resourcePackage); }
+			if (choice.kind == WeChatProfileSelector.MatchKind.EXACT && profile.resourcePackage != null) {
+				try { midImagePath = resolveMidImage(loader, resolved, profile.resourcePackage); }
 				catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
 					log("mid_path_unavailable", "type=" + failure.getClass().getSimpleName());
 				}
 			}
             stage = "hooks";
-            if (!installResolved(resolved, XposedBridge::hookMethod)) {
+            if (!installResolved(resolved, (method, callback) -> {
+                XposedInterface.HookHandle handle = XposedBridge.hookMethod(method, callback);
+                return handle == null ? null : handle::unhook;
+            })) {
                 log("events_unavailable", "stage=hooks type=" + lastHookFailureType);
                 return;
             }
-			log("events_ready", "profile=" + profile.label + " match=" + choice.kind.name().toLowerCase() + " revision=image-events-12 midPath=" + (midImagePath != null) + " scans=0 base="
+			log("events_ready", "profile=" + profile.label + " match=" + choice.kind.name().toLowerCase() + " midPath=" + (midImagePath != null) + " base="
 					+ resolved.base.getDeclaringClass().getSimpleName() + "." + resolved.base.getName());
 		} catch (Throwable failure) {
 			XposedBridge.rethrowFrameworkError(failure);
@@ -105,6 +109,7 @@ final class WeChatImageEvents {
     boolean installResolved(Resolved resolved, Hooker hooker) {
         if (available) return true;
         AtomicBoolean active = new AtomicBoolean();
+        List<Runnable> unhooks = new ArrayList<>(5);
         try {
 			Class<?> simple = resolved.simple;
 			Field base = resolved.base;
@@ -136,7 +141,7 @@ final class WeChatImageEvents {
 						if (offset < 0 || offset > 256 || ((Number) intAt.invoke(data, offset + 9)).intValue() != 0
 								|| ((Number) intAt.invoke(data, offset + 4)).intValue() != 3) return;
 						List<ImageEventIndex.Path> paths = new ArrayList<>();
-						for (String key : new String[]{"key_write_hd_thumb_path", "key_hd_thumb_path", "key_write_thumb_path", "key_thumb_path"}) {
+						for (String key : THUMB_PATH_KEYS) {
 							Object value = stateGet.invoke(param.args[0], key);
 							if (BuildConfig.DEBUG) log("path_field", "field=" + key + " present=" + (value instanceof String)
 									+ " empty=" + (value instanceof String && ((String) value).isEmpty()));
@@ -147,14 +152,16 @@ final class WeChatImageEvents {
 						long createdMillis = ((Number) longAt.invoke(data, offset + 2)).longValue();
 						index.putRanked((String) stringAt.invoke(data, offset + 3), ((Number) longAt.invoke(data, offset)).longValue(),
 								0, createdMillis, paths, SystemClock.elapsedRealtime());
-						log("event", "source=pipeline paths=" + paths.size() + " createdMs=" + createdMillis);
-					} catch (Exception failure) { log("event_error", "type=" + failure.getClass().getSimpleName()); }
+						if (BuildConfig.DEBUG) log("event", "source=pipeline paths=" + paths.size() + " createdMs=" + createdMillis);
+					} catch (Exception failure) {
+						if (BuildConfig.DEBUG) log("event_error", "type=" + failure.getClass().getSimpleName());
+					}
 				}
 			};
-			hooker.hook(initial, pipeline);
-			hooker.hook(remote, pipeline);
-			hooker.hook(local, pipeline);
-			hooker.hook(serverId, new XC_MethodHook() {
+			addHook(unhooks, hooker.hook(initial, pipeline));
+			addHook(unhooks, hooker.hook(remote, pipeline));
+			addHook(unhooks, hooker.hook(local, pipeline));
+			addHook(unhooks, hooker.hook(serverId, new XC_MethodHook() {
 				@Override protected void afterHookedMethod(MethodHookParam param) {
 					if (!active.get() || param.hasThrowable() || !(param.getResult() instanceof Number)) return;
 					try {
@@ -164,11 +171,13 @@ final class WeChatImageEvents {
 								|| ((Number) sender.invoke(data)).intValue() != 0) return;
 						index.putIdentity((String) talker.invoke(data), ((Number) id.invoke(data)).longValue(),
 								value, ((Number) created.invoke(data)).longValue(), SystemClock.elapsedRealtime(), midImagePath != null ? data : null);
-						log("identity", "serverId=true");
-					} catch (Exception failure) { log("identity_error", "type=" + failure.getClass().getSimpleName()); }
+						if (BuildConfig.DEBUG) log("identity", "serverId=true");
+					} catch (Exception failure) {
+						if (BuildConfig.DEBUG) log("identity_error", "type=" + failure.getClass().getSimpleName());
+					}
 				}
-			});
-			hooker.hook(pathMethod, new XC_MethodHook() {
+			}));
+			addHook(unhooks, hooker.hook(pathMethod, new XC_MethodHook() {
 				@Override protected void afterHookedMethod(MethodHookParam param) {
 					if (!active.get() || param.hasThrowable() || param.args[0] == null || !(param.getResult() instanceof String)) return;
 					try {
@@ -178,10 +187,12 @@ final class WeChatImageEvents {
 						long svrId = msgSvrId.getLong(data);
 						index.put((String) talker.invoke(data), localId, localId > 0 ? svrId : 0,
 								((Number) created.invoke(data)).longValue(), Arrays.asList((String) param.getResult()), SystemClock.elapsedRealtime());
-						log("event", "source=message_path serverId=" + (svrId > 0));
-					} catch (Exception failure) { log("event_error", "type=" + failure.getClass().getSimpleName()); }
+						if (BuildConfig.DEBUG) log("event", "source=message_path serverId=" + (svrId > 0));
+					} catch (Exception failure) {
+						if (BuildConfig.DEBUG) log("event_error", "type=" + failure.getClass().getSimpleName());
+					}
 				}
-			});
+			}));
 			active.set(true);
 			available = true;
 			return true;
@@ -189,17 +200,28 @@ final class WeChatImageEvents {
         } catch (Throwable failure) {
             active.set(false);
             available = false;
+            for (int i = unhooks.size() - 1; i >= 0; i--) {
+                try { unhooks.get(i).run(); }
+                catch (Throwable cleanup) {
+                    XposedBridge.rethrowFrameworkError(cleanup);
+                    log("events_unhook_failed", "type=" + cleanup.getClass().getSimpleName());
+                }
+            }
             XposedBridge.rethrowFrameworkError(failure);
             lastHookFailureType = failure.getClass().getSimpleName();
             return false;
         }
     }
 
+	private static void addHook(List<Runnable> unhooks, Runnable unhook) {
+		if (unhook != null) unhooks.add(unhook);
+	}
+
 	boolean isAvailable() { return available; }
 	String resolvePath(String path) throws Exception { return (String) realPath.invoke(null, path, false); }
 
 	interface NameResolver { Class<?> find(String name) throws ClassNotFoundException; }
-	interface Hooker { void hook(Method method, XC_MethodHook callback) throws Throwable; }
+	interface Hooker { Runnable hook(Method method, XC_MethodHook callback) throws Throwable; }
 	static final class Resolved {
 		final Class<?> simple;
 		final Field base,msgSvrId;
@@ -245,7 +267,7 @@ final class WeChatImageEvents {
 		Method serverId = WeChatReflect.concreteMethod(msg, profile.serverId, long.class);
 		Method pathMethod = XposedHelpers.findMethodExact(resolver.find(profile.pathOwner), profile.pathMethod, msg, String.class, boolean.class);
 		if (pathMethod.getReturnType() != String.class || Modifier.isAbstract(pathMethod.getModifiers())
-				|| (!profile.label.startsWith("8.0.77/") && Modifier.isStatic(pathMethod.getModifiers())))
+				|| (!profile.staticPathMethod && Modifier.isStatic(pathMethod.getModifiers())))
 			throw new IllegalStateException("Invalid message path signature");
 		Method realPath = WeChatReflect.staticMethod(resolver.find(profile.vfs), "i", String.class, String.class, boolean.class);
 		Class<?> action = resolver.find(profile.result);

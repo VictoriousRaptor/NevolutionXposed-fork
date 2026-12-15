@@ -24,14 +24,14 @@ public final class NotificationMarkdownHooks {
 
     public static synchronized void install(ClassLoader loader, BooleanSupplier enabled, String process,
                                             Predicate<Executable> deoptimize) {
-        if (installed || (!WeChatDecorator.WECHAT_PACKAGE.equals(process) && !"com.android.systemui".equals(process))) return;
+        if (installed || enabled == null || !enabled.getAsBoolean()
+                || (!WeChatDecorator.WECHAT_PACKAGE.equals(process) && !"com.android.systemui".equals(process))) return;
         try {
-            Class<?> type = Class.forName("android.app.Notification$MessagingStyle$Message", false, loader);
-            Class<?> style = Class.forName("android.app.Notification$MessagingStyle", false, loader);
             // Non-SDK access is intentional inside LSPosed-injected processes, with signature checks
             // and an unavailable fallback below. This lookup never runs in the companion app.
             NotificationMarkdownHookProfile profile = NotificationMarkdownHookProfile.resolve(
-                    type, style, Bundle.class, RemoteViews.class);
+                    Notification.MessagingStyle.Message.class, Notification.MessagingStyle.class,
+                    Bundle.class, RemoteViews.class);
             // Boot-image callers can contain inlined cleanup code and bypass the private hook.
             for (Method caller : profile.callers) {
                 if (!deoptimize.test(caller)) throw new IllegalStateException("Cleanup caller deoptimization failed");

@@ -8,7 +8,6 @@ import com.oasisfeng.nevo.xposed.compat.XposedBridge;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.LinkedHashMap;
 import java.util.function.Consumer;
 
@@ -44,7 +43,7 @@ final class WeChatVoiceAdapter {
 
     private final LinkedHashMap<VoiceTranscriptionQueue.Identity, Capture> captures = new LinkedHashMap<>();
     private volatile Resolved api;
-    private final ThreadLocal<Boolean> observing = ThreadLocal.withInitial(() -> false);
+    private final ThreadLocal<Boolean> observing = new ThreadLocal<>();
     private io.github.libxposed.api.XposedInterface.HookHandle handle;
 
     synchronized void install(Context context, ClassLoader loader) {
@@ -71,38 +70,50 @@ final class WeChatVoiceAdapter {
         }
     }
 
-    private synchronized void capture(Resolved r, Object message, long serverId) {
-        if (api != r || serverId <= 0 || !r.message.isInstance(message) || observing.get()) return;
-        observing.set(true);
+    private void capture(Resolved r, Object message, long serverId) {
+        if (api != r || serverId <= 0 || !r.message.isInstance(message) || Boolean.TRUE.equals(observing.get())) return;
+        observing.set(Boolean.TRUE);
         try {
             if (((Integer) r.type.invoke(message) & 0xffff) != 34 || (Integer) r.sender.invoke(message) != 0) return;
             long local = (Long) r.local.invoke(message);
             String account = r.account(), talker = (String) r.talker.invoke(message), file = (String) r.file.invoke(message);
             if (local <= 0 || empty(account) || empty(talker) || empty(file)) return;
             long now = SystemClock.elapsedRealtime();
-            captures.values().removeIf(c -> now < c.created || now - c.created >= VoiceTranscriptionQueue.TTL);
             VoiceTranscriptionQueue.Identity id = new VoiceTranscriptionQueue.Identity(account, talker, local, serverId);
-            captures.putIfAbsent(id, new Capture(r, id, message, file, now));
-            while (captures.size() > 64) captures.remove(captures.keySet().iterator().next());
+            Capture entry = new Capture(r, id, message, file, now);
+            synchronized (captures) {
+                if (api != r) return;
+                captures.values().removeIf(c -> now < c.created || now - c.created >= VoiceTranscriptionQueue.TTL);
+                captures.putIfAbsent(id, entry);
+                while (captures.size() > 64) captures.remove(captures.keySet().iterator().next());
+            }
         } catch (Exception failure) { /* Missing identity leaves the native notification untouched. */ }
         finally { observing.remove(); }
     }
 
-    synchronized Capture find(String talker, long serverId) {
+    Capture find(String talker, long serverId) {
         if (api == null || talker == null || serverId <= 0) return null;
-        Capture found = null;
-        for (Capture capture : captures.values()) {
-            if (!talker.equals(capture.id.talker()) || serverId != capture.id.serverId() || !capture.valid()) continue;
-            if (found != null) return null; // An ambiguous identity is never guessed.
-            found = capture;
+        synchronized (captures) {
+            if (api == null) return null;
+            Capture found = null;
+            for (Capture capture : captures.values()) {
+                if (!talker.equals(capture.id.talker()) || serverId != capture.id.serverId() || !capture.valid()) continue;
+                if (found != null) return null; // An ambiguous identity is never guessed.
+                found = capture;
+            }
+            return found;
         }
-        return found;
     }
 
     synchronized void close() {
-        captures.clear();
+        api = null;
+        synchronized (captures) { captures.clear(); }
         if (handle != null) handle.unhook();
-        handle = null; api = null;
+        handle = null;
+    }
+
+    static int conversationType(String talker) {
+        return talker != null && (talker.endsWith("@chatroom") || talker.endsWith("@im.chatroom")) ? 2 : 1;
     }
 
     static boolean empty(String text) { return text == null || text.isEmpty(); }
@@ -122,16 +133,12 @@ final class WeChatVoiceAdapter {
             this.r = r; this.id = id; this.message = message; this.file = file; this.created = created;
         }
         boolean valid() {
-            boolean previous = observing.get();
-            observing.set(true);
             try {
                 long age = SystemClock.elapsedRealtime() - created;
-                return api == r && age >= 0 && age < VoiceTranscriptionQueue.TTL && id.account().equals(r.account())
-                        && id.talker().equals(r.talker.invoke(message)) && id.localId() == (Long) r.local.invoke(message)
-                        && id.serverId() == r.server.getLong(message) && file.equals(r.file.invoke(message))
-                        && ((Integer) r.type.invoke(message) & 0xffff) == 34 && (Integer) r.sender.invoke(message) == 0;
+                return api == r && age >= 0 && age < VoiceTranscriptionQueue.TTL
+                        && id.serverId() == r.server.getLong(message)
+                        && id.account().equals(r.account());
             } catch (Exception unavailable) { return false; }
-            finally { if (previous) observing.set(true); else observing.remove(); }
         }
         @Override public String cached() throws Exception {
             if (!valid()) return null;
@@ -161,7 +168,7 @@ final class WeChatVoiceAdapter {
             r.inputTalker.set(input, id.talker());
             r.operation.setInt(input, 0);
             r.scene.setInt(input, 1);
-            r.conversationType.setInt(input, id.talker().endsWith("@chatroom") ? 2 : 1);
+            r.conversationType.setInt(input, conversationType(id.talker()));
             r.callback.set(input, (Runnable) () -> {
                 try {
                     Object output = r.output.get(event);
@@ -185,72 +192,66 @@ final class WeChatVoiceAdapter {
         Resolved(Profile p, ClassLoader loader) throws ReflectiveOperationException {
             String storage = "com.tencent.mm.storage.";
             message = Class.forName(storage + p.layout.message, false, loader);
-            serverGetter = method(message, p.serverGet, long.class, false);
-            local = method(message, "getMsgId", long.class, false);
-            talker = method(message, p.layout.talker, String.class, false);
-            type = method(message, "getType", int.class, false);
-            sender = method(message, p.senderGet, int.class, false);
-            server = field(message, "field_msgSvrId", long.class);
-            file = method(message, p.fileGet, String.class, false);
-            account = method(Class.forName(p.account, false, loader), "u", String.class, true);
+            serverGetter = WeChatReflect.concreteMethod(message, p.serverGet, long.class);
+            local = WeChatReflect.concreteMethod(message, "getMsgId", long.class);
+            talker = WeChatReflect.concreteMethod(message, p.layout.talker, String.class);
+            type = WeChatReflect.concreteMethod(message, "getType", int.class);
+            sender = WeChatReflect.concreteMethod(message, p.senderGet, int.class);
+            server = WeChatReflect.instanceField(message, "field_msgSvrId", long.class);
+            file = WeChatReflect.concreteMethod(message, p.fileGet, String.class);
+            account = WeChatReflect.staticMethod(Class.forName(p.account, false, loader), "u", String.class);
             Class<?> store = Class.forName(storage + p.layout.cacheStore, false, loader);
             Class<?> record = Class.forName(storage + p.layout.record, false, loader);
-            cache = method(Class.forName(p.voice, false, loader), p.layout.cacheFactory, store, true);
-            cacheGet = method(store, p.cacheGet, record, false, String.class);
-            cachedId = field(record, "field_msgId", long.class);
-            cachedText = field(record, "field_content", String.class);
+            cache = WeChatReflect.staticMethod(Class.forName(p.voice, false, loader), p.layout.cacheFactory, store);
+            cacheGet = WeChatReflect.concreteMethod(store, p.cacheGet, record, String.class);
+            cachedId = WeChatReflect.instanceField(record, "field_msgId", long.class);
+            cachedText = WeChatReflect.instanceField(record, "field_content", String.class);
             String voicePackage = p.voice.substring(0, p.voice.lastIndexOf('.'));
             Class<?> voiceStore = Class.forName(voicePackage + "." + p.layout.voiceStore, false, loader);
             Class<?> info = Class.forName(voicePackage + "." + p.layout.voiceInfo, false, loader);
-            voiceInfo = method(Class.forName(p.voice, false, loader), p.layout.voiceFactory, voiceStore, true);
-            voiceInfoGet = method(voiceStore, p.cacheGet, info, false, String.class);
-            infoFile = field(info, "b", String.class); infoTalker = field(info, "x", String.class);
-            infoLocal = field(info, "m", long.class); infoServer = field(info, "e", long.class);
-            infoTotal = field(info, "h", int.class); infoSize = field(info, "g", int.class);
-            infoStatus = field(info, "i", int.class);
+            voiceInfo = WeChatReflect.staticMethod(Class.forName(p.voice, false, loader), p.layout.voiceFactory, voiceStore);
+            voiceInfoGet = WeChatReflect.concreteMethod(voiceStore, p.cacheGet, info, String.class);
+            infoFile = WeChatReflect.instanceField(info, "b", String.class);
+            infoTalker = WeChatReflect.instanceField(info, "x", String.class);
+            infoLocal = WeChatReflect.instanceField(info, "m", long.class);
+            infoServer = WeChatReflect.instanceField(info, "e", long.class);
+            infoTotal = WeChatReflect.instanceField(info, "h", int.class);
+            infoSize = WeChatReflect.instanceField(info, "g", int.class);
+            infoStatus = WeChatReflect.instanceField(info, "i", int.class);
             Class<?> resource = Class.forName(p.resource + ".e0", false, loader);
             if (!resource.isEnum()) throw new NoSuchMethodException("Resource enum");
             // Enum constant names survive obfuscation, but their public field names need not.
-            audio = method(resource, "valueOf", resource, true, String.class);
+            audio = WeChatReflect.declaredMethod(resource, "valueOf", resource, true, String.class);
             Class<?> descriptorType = Class.forName(p.resource + ".x", false, loader);
-            descriptor = method(descriptorType, "a", descriptorType, true, message, resource);
+            descriptor = WeChatReflect.staticMethod(descriptorType, "a", descriptorType, message, resource);
             contract = Class.forName(p.mediaContract, false, loader);
             Class<?> media = Class.forName(p.media, false, loader);
             if (!contract.isAssignableFrom(media)) throw new NoSuchMethodException("Media contract");
-            service = method(Class.forName(p.registry + ".n0", false, loader), "c",
-                    Class.forName(p.registry + ".m", false, loader), true, Class.class);
-            path = method(media, p.layout.path, String.class, false, descriptorType, String.class, boolean.class);
+            service = WeChatReflect.staticMethod(Class.forName(p.registry + ".n0", false, loader), "c",
+                    Class.forName(p.registry + ".m", false, loader), Class.class);
+            path = WeChatReflect.concreteMethod(media, p.layout.path, String.class, descriptorType, String.class, boolean.class);
             Class<?> vfs = Class.forName("com.tencent.mm.vfs.z6", false, loader);
-            exists = method(vfs, "j", boolean.class, true, String.class);
-            size = method(vfs, "k", long.class, true, String.class);
+            exists = WeChatReflect.staticMethod(vfs, "j", boolean.class, String.class);
+            size = WeChatReflect.staticMethod(vfs, "k", long.class, String.class);
             Class<?> eventType = Class.forName("com.tencent.mm.autogen.events.ExtTranslateVoiceEvent", false, loader);
             Class<?> base = Class.forName("com.tencent.mm.sdk.event.IEvent", false, loader);
             if (eventType.getSuperclass() != base) throw new NoSuchMethodException("Event base");
             event = eventType.getConstructor();
-            publish = method(base, "e", boolean.class, false);
+            publish = WeChatReflect.concreteMethod(base, "e", boolean.class);
             Class<?> in = Class.forName(p.payload + ".z8", false, loader);
             Class<?> out = Class.forName(p.payload + ".a9", false, loader);
-            input = field(eventType, "g", in); output = field(eventType, "h", out);
-            inputFile = field(in, "a", String.class); inputId = field(in, "b", String.class);
-            operation = field(in, "c", int.class); scene = field(in, "d", int.class);
-            callback = field(in, "e", Runnable.class); conversationType = field(in, "f", int.class);
-            inputTalker = field(in, "g", String.class);
-            outputText = field(out, "a", String.class); finished = field(out, "b", boolean.class);
+            input = WeChatReflect.instanceField(eventType, "g", in);
+            output = WeChatReflect.instanceField(eventType, "h", out);
+            inputFile = WeChatReflect.instanceField(in, "a", String.class);
+            inputId = WeChatReflect.instanceField(in, "b", String.class);
+            operation = WeChatReflect.instanceField(in, "c", int.class);
+            scene = WeChatReflect.instanceField(in, "d", int.class);
+            callback = WeChatReflect.instanceField(in, "e", Runnable.class);
+            conversationType = WeChatReflect.instanceField(in, "f", int.class);
+            inputTalker = WeChatReflect.instanceField(in, "g", String.class);
+            outputText = WeChatReflect.instanceField(out, "a", String.class);
+            finished = WeChatReflect.instanceField(out, "b", boolean.class);
         }
         String account() throws ReflectiveOperationException { return (String) account.invoke(null); }
-    }
-
-    static Method method(Class<?> owner, String name, Class<?> returns, boolean isStatic, Class<?>... arguments)
-            throws NoSuchMethodException {
-        Method method = owner.getMethod(name, arguments);
-        if (method.getReturnType() != returns || Modifier.isStatic(method.getModifiers()) != isStatic
-                || Modifier.isAbstract(method.getModifiers())) throw new NoSuchMethodException(name);
-        method.setAccessible(true);
-        return method;
-    }
-    static Field field(Class<?> owner, String name, Class<?> type) throws NoSuchFieldException {
-        Field field = WeChatReflect.findFieldInHierarchy(owner, name);
-        if (field.getType() != type || Modifier.isStatic(field.getModifiers())) throw new NoSuchFieldException(name);
-        return field;
     }
 }

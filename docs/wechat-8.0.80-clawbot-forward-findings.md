@@ -92,7 +92,7 @@
 | 发出方向、原会话与群聊判断 | `ln.d8.D0(): int`、`ln.d8.P0(): String`、静态 `com.tencent.mm.storage.z3.V4(String): boolean` | `lm.d8.A0(): int`、`lm.d8.O0(): String`、静态 `com.tencent.mm.storage.z3.U4(String): boolean` |
 | 提取正文 | 静态 `com.tencent.mm.ui.chatting.n3.a(String,int,boolean): String` | 同左 |
 
-`oz.a.Ij(String,String,long): String` 和 `oz.a.Jj(String,com.tencent.mm.storage.f9): String` 是摘要生成的直接调用者，3220 对应 `ny.a.Fj` 和 `ny.a.Gj`。它们和直接调用摘要生成的 `f5.a`、文本发送入口一起取消优化。方法和字段依据首节归档 APK 的原始 DEX 核对，调用链位于忽略目录中的 `summary-invocations.txt`。文字适配失败时使用微信原生文字路径，已安装的图片和媒体摘要 hook 可以继续工作。
+`oz.a.Ij(String,String,long): String` 和 `oz.a.Jj(String,com.tencent.mm.storage.f9): String` 是摘要生成的直接调用者，3220 对应 `ny.a.Fj` 和 `ny.a.Gj`。它们和直接调用摘要生成的 `f5.a`、文本发送入口一起取消优化。方法和字段依据首节归档 APK 的原始 DEX 核对，调用链位于忽略目录中的 `summary-invocations.txt`。文字适配在附发摘要 hook 安装成功后继续安装；附发摘要安装失败时不会继续安装文字适配，仅文字适配失败时使用微信原生文字路径，已安装的图片和媒体摘要 hook 可以继续工作。
 
 ## 实现验证
 

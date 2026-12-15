@@ -40,7 +40,8 @@ public final class WeChatKeyboardHooks {
     private WeChatKeyboardHooks() {}
 
     public static synchronized void install(ClassLoader loader, BooleanSupplier enabled, String process) {
-        if (installed || loader == null || !WeChatDecorator.WECHAT_PACKAGE.equals(process)) return;
+        if (installed || loader == null || enabled == null || !enabled.getAsBoolean()
+                || !WeChatDecorator.WECHAT_PACKAGE.equals(process)) return;
         List<String> readyTargets = new ArrayList<>(2);
         List<String> failures = new ArrayList<>(2);
         installTarget(loader, MM_EDIT_TEXT_CLASS, enabled, readyTargets, failures);
@@ -69,16 +70,7 @@ public final class WeChatKeyboardHooks {
     }
 
     static Method resolveOnKeyPreIme(Class<?> target) throws NoSuchMethodException {
-        Method method = target.getDeclaredMethod("onKeyPreIme", int.class, KeyEvent.class);
-        int modifiers = method.getModifiers();
-        if (method.getDeclaringClass() != target
-                || Modifier.isStatic(modifiers)
-                || Modifier.isAbstract(modifiers)
-                || method.getReturnType() != boolean.class) {
-            throw new NoSuchMethodException(target.getName() + ".onKeyPreIme(int, KeyEvent): boolean");
-        }
-        method.setAccessible(true);
-        return method;
+        return WeChatReflect.declaredMethod(target, "onKeyPreIme", boolean.class, false, int.class, KeyEvent.class);
     }
 
     static Method resolveGetInputExtras(Class<?> target) {
@@ -176,13 +168,15 @@ public final class WeChatKeyboardHooks {
 
         @Override protected void beforeHookedMethod(MethodHookParam param) {
             try {
-                if (param.args == null || param.args.length < 2 || !(param.args[0] instanceof Integer)) return;
                 int keyCode = (int) param.args[0];
                 if (!isEnterKeyCode(keyCode)) return;
-                KeyEvent event = param.args[1] instanceof KeyEvent ? (KeyEvent) param.args[1] : null;
+                KeyEvent event = (KeyEvent) param.args[1];
+                boolean eligible = shouldBypassKeyEvent(keyCode, event);
+                if (!BuildConfig.DEBUG && !eligible) return;
                 boolean featureEnabled = enabled.getAsBoolean();
+                if (!BuildConfig.DEBUG && !featureEnabled) return;
                 boolean chatEditor = featureEnabled && isChatEditor(param.thisObject, getInputExtrasMethod);
-                boolean bypassed = featureEnabled && chatEditor && shouldBypassKeyEvent(keyCode, event);
+                boolean bypassed = eligible && chatEditor;
                 if (bypassed) param.setResult(Boolean.FALSE);
                 if (BuildConfig.DEBUG) {
                     logKeyEvent(param.thisObject, keyCode, event, featureEnabled, chatEditor, bypassed);

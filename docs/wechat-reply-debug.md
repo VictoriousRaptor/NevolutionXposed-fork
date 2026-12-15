@@ -8,7 +8,7 @@
 
 当前通知栏发送链路为：有效请求 → 捕获目标 → 本地轮次结束 → 独立原生已读/派发 → 结果诊断。结果不保存本人消息或修改轮次。已删除发送状态、应用内正文、来源预约和待回应组；下文 app_reply/wave 补偿描述保留作历史调查记录。
 
-独立已读能力使用 read_hook_ready/unavailable；成功目标捕获与提交分别记录 read_event_captured/committed，原方法失败记录 ignored，观察器异常记录 error。仅精确 8.0.79/3182、3183。上述事件仅使用 Debug logcat 记录结构字段；ready 不代表实际未读数或多端同步通过。分析旧语音是否复活时，同时检查可信身份首次代次、结束边界和新来信；现有日志不能直接证明通知发布者。
+独立已读能力使用 read_hook_ready/unavailable；成功目标捕获与提交分别记录 read_event_captured/committed，原方法失败记录 ignored，观察器异常记录 error。仅精确 8.0.79/3182、3183（`com.tencent.mm.storage.l4.b0`）及 8.0.80/3200、3202、3220（`com.tencent.mm.storage.m4.b0`）。上述事件仅使用 Debug logcat 记录结构字段；ready 不代表实际未读数或多端同步通过。分析旧语音是否复活时，同时检查可信身份首次代次、结束边界和新来信；现有日志不能直接证明通知发布者。
 
 ### 后续发送按钮复位
 
@@ -38,9 +38,9 @@ Synthetic framework tests cover these contracts without contacting WeChat. This 
 
 ## 2026-10-28 同版本名新代码实验性回复排查
 
-精确已知组合优先；未知代码仅枚举同 `versionName` 的已核对通知回复画像，完整签名唯一命中才标 `experimental`。8.0.77 的 3141/3160 候选若都通过则记录 `ambiguous` 并不选实验性画像；8.0.72/8.0.78 的名称**或**代码历史回退及其他 legacy 回退仍在，原生 `PendingIntent` 回复不受合成门禁失败影响。须同时验证接收器 `onReceive(Context, Intent): void`、静态 RemoteInput helper `b(Intent): Bundle`、画像指定的三道无参数静态 `boolean` 门禁；门禁批量 hook 任一失败会撤销已有句柄，合成入口保持关闭。`NX_REPLY stage=profile_ready` 只表示解析通过；还需检查 `car_mode_bypass_ready` 与真实消息投递，不能把前者视为后者。
+精确已知组合优先；未知代码仅枚举同 `versionName` 的已核对通知回复画像（统一维护于 `WeChatReplyProfile.CANDIDATES`，含 `8.0.72/3100`），完整签名唯一命中才标 `experimental`。8.0.77 的 3141/3160 候选若都通过则记录 `ambiguous` 并直接关闭合成回复；当前 `WeChatReplyRuntime` 在 `Application.onCreate` 单次解析，`AMBIGUOUS`/`NO_MATCH` 不再回退 `forPackage()` 或 `LEGACY`（也无 5 秒重试），原生 `PendingIntent` 回复不受合成门禁失败影响。须同时验证接收器 `onReceive(Context, Intent): void`、静态 RemoteInput helper `b(Intent): Bundle`、画像指定的三道无参数静态 `boolean` 门禁；门禁批量 hook 任一失败会撤销已有句柄，合成入口保持关闭。`NX_REPLY stage=profile_ready` 只表示解析通过；还需检查 `car_mode_bypass_ready` 与真实消息投递，不能把前者视为后者。
 
-8.0.79/3183 没有 APK，无法记录该构建来源、SHA-256、反编译位置或实际原始混淆名；只有 3182 候选的原证据。此次主机测试与编译不证明 3183 运行时 hook、`key_username` 投递或设备通知行为。缓存读键包括功能、版本名、长版本码、更新时间、修订版；hook 进程远程偏好只读，正缓存已改经模块侧受 UID 校验的 provider 同步写入，真实跨启动复用仍待设备验证，不能因进程内 `experimental` 日志就称为持久匹配。
+8.0.79/3183 后续已补充 APK 核对（见 `wechat-8.0.79-findings.md`）。缓存读键包括功能、版本名、长版本码、更新时间、修订版；hook 进程远程偏好只读，当前正缓存通过 `WeChatProfileSelector.sharedPreferencesCache(...)` 以 `.apply()` 写入微信应用自身私有的 `SharedPreferences`（`nevo_wechat_profile_cache`，仅存非敏感候选 ID，不再使用早期试验的模块侧 provider），每次新进程启动命中缓存时仍须重新校验完整签名，不能因进程内 `experimental` 日志就视为持久验证通过。
 
 The full procedure lives in
 [微信版本适配手册](wechat-version-adaptation-playbook.md). Read that playbook
@@ -113,6 +113,6 @@ availability or notification cancellation on a device.
 
 微信主进程的通知栏合成回复（已知画像、legacy 回退及同版本名未知代码的实验性候选）现在统一要求接收器继承 `android.content.BroadcastReceiver`、类为 public 且非 abstract，并具有 public 无参数构造函数；入口仍为 public、非 static、非 abstract 的 `onReceive(android.content.Context, android.content.Intent): void`。构造检查仅用反射读取描述符，不创建接收器或派发消息，对齐实际 `getDeclaredConstructor().newInstance()` 不调用 `setAccessible` 的派发约束。RemoteInput helper 和三道 static boolean 无参车载门禁的原有完整签名校验不变。
 
-`Application.onCreate(): void` AFTER 的初始化只有在该画像接收器 hook 成功且三道门禁全部安装成功后，`MainHook.isSyntheticReplyAvailable()` 才返回 true；接收器 hook 失败保留 `hookAutoReplyReceiver failed` 诊断并关闭合成动作，不能仅凭 `profile_ready` 或门禁 ready 判为可用。原生 `PendingIntent` 回复独立于上述条件，现有聊天、会话 key、contentIntent 和功能开关条件继续生效；应用内回复、图片和撤回也各自独立。版本名与代码的既有精确/OR/legacy 规则以及同名未知代码唯一匹配规则不变。
+`Application.onCreate(): void` AFTER 的初始化（现由 `WeChatReplyRuntime.install(...)` 执行）只有在该画像接收器 hook 成功且三道门禁全部安装成功后，`WeChatReplyRuntime.isSyntheticReplyAvailable()`（原 `MainHook.isSyntheticReplyAvailable()`）才返回 true；接收器 hook 失败保留 `hookAutoReplyReceiver failed` 诊断并关闭合成动作，不能仅凭 `profile_ready` 或门禁 ready 判为可用。原生 `PendingIntent` 回复独立于上述条件，现有聊天、会话 key、contentIntent 和功能开关条件继续生效；独立已读、图片和撤回也各自独立。当前回复运行时统一由 `WeChatReplyProfile.CANDIDATES` 驱动精确匹配与同版本名唯一匹配，`AMBIGUOUS`/`NO_MATCH` 不再回退 `forPackage()`/`LEGACY`。
 
 主机回归覆盖 receiver hook 未成功而门禁已 ready、成功状态恢复，以及 abstract、无无参构造、private 无参构造和非 public 接收器的拒绝；覆盖构造与安装门禁不代表消息已送达。3183 仍无 APK 来源、SHA-256 或反编译证据，本轮未安装设备、未验证运行时 hook、真实回复或 OEM 展示。

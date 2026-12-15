@@ -138,6 +138,98 @@ public class WeChatImageDownloaderTest {
 		}
 	}
 
+	@Test public void readRowUsesFixedProjectionIndicesWithoutColumnLookups() throws Exception {
+		Object[] values = {10L, 42L, 1000L, "chat", "/big", null, "/mid", 5L, 10L, 20L};
+		Cursor cursor = (Cursor) Proxy.newProxyInstance(Cursor.class.getClassLoader(), new Class<?>[]{Cursor.class},
+				(proxy, method, args) -> {
+					switch (method.getName()) {
+						case "getColumnIndexOrThrow":
+							throw new AssertionError("readRow should use fixed SQL projection indices");
+						case "isNull": return values[(Integer) args[0]] == null;
+						case "getLong": case "getString": return values[(Integer) args[0]];
+						default: throw new UnsupportedOperationException(method.getName());
+					}
+				});
+		WeChatImageDownloader downloader = new WeChatImageDownloader();
+		Method readRow = WeChatImageDownloader.class.getDeclaredMethod("readRow", Cursor.class);
+		readRow.setAccessible(true);
+		WeChatImageDownloader.BaseRow base = (WeChatImageDownloader.BaseRow) readRow.invoke(downloader, cursor);
+		assertEquals(10L, base.id);
+		assertEquals(42L, base.msgLocalId);
+		assertEquals(1000L, base.msgSvrId);
+		assertEquals("chat", base.talker);
+		assertEquals("/big", base.bigImgPath);
+		assertEquals("", base.hevcPath);
+		assertEquals("/mid", base.midImgPath);
+		assertEquals(5L, base.offset);
+		assertEquals(10L, base.totalLen);
+		assertEquals(20L, base.reserved1);
+	}
+
+	@Test public void pollDispatchesCompletedRowDirectlyAndClearsTask() throws Exception {
+		WeChatImageDownloader downloader = new WeChatImageDownloader();
+		set(downloader, "available", true);
+		Object[] completeValues = {10L, 42L, 1000L, "chat", "/big", "", "", 10L, 10L, 0L};
+		FakeDatabase.cursor = singleRowCursor(completeValues);
+		set(downloader, "coreStorageGet", FakeCore.class.getMethod("get"));
+		set(downloader, "databaseField", FakeCore.class.getField("database"));
+		set(downloader, "databaseQuery", FakeDatabase.class.getMethod("query", String.class, String[].class, int.class));
+
+		WeChatImageDownloader.BaseRow initial = new WeChatImageDownloader.BaseRow(
+				10, 42, 1000, "chat", "", "", "", 0, 10, 0);
+		WeChatImageDownloader.Task task = new WeChatImageDownloader.Task(initial, 42);
+		WeChatImageDownloader.BaseRow[] delivered = new WeChatImageDownloader.BaseRow[1];
+		Class<?> waiterClass = Class.forName("com.oasisfeng.nevo.decorators.wechat.WeChatImageDownloader$Waiter");
+		java.lang.reflect.Constructor<?> waiterCtor = waiterClass.getDeclaredConstructor(
+				long.class, WeChatImageDownloader.ReadyCallback.class);
+		waiterCtor.setAccessible(true);
+		Object waiter = waiterCtor.newInstance(Long.MAX_VALUE,
+				(WeChatImageDownloader.ReadyCallback) row -> delivered[0] = row);
+		Field waitersField = WeChatImageDownloader.Task.class.getDeclaredField("waiters");
+		waitersField.setAccessible(true);
+		@SuppressWarnings("unchecked")
+		java.util.Map<Long, Object> waiters = (java.util.Map<Long, Object>) waitersField.get(task);
+		waiters.put(7L, waiter);
+
+		Field tasksField = WeChatImageDownloader.class.getDeclaredField("tasks");
+		tasksField.setAccessible(true);
+		@SuppressWarnings("unchecked")
+		java.util.Map<Long, WeChatImageDownloader.Task> tasks =
+				(java.util.Map<Long, WeChatImageDownloader.Task>) tasksField.get(downloader);
+		tasks.put(1000L, task);
+
+		Method poll = WeChatImageDownloader.class.getDeclaredMethod("poll", WeChatImageDownloader.Task.class);
+		poll.setAccessible(true);
+		poll.invoke(downloader, task);
+
+		assertEquals("/big", delivered[0].bigImgPath);
+		assertTrue(tasks.isEmpty());
+	}
+
+	private static Cursor singleRowCursor(Object[] values) {
+		int[] position = {-1};
+		return (Cursor) Proxy.newProxyInstance(Cursor.class.getClassLoader(), new Class<?>[]{Cursor.class},
+				(proxy, method, args) -> {
+					switch (method.getName()) {
+						case "moveToNext": return ++position[0] == 0;
+						case "isNull": return values[(Integer) args[0]] == null;
+						case "getLong": case "getString": return values[(Integer) args[0]];
+						case "close": return null;
+						default: throw new UnsupportedOperationException(method.getName());
+					}
+				});
+	}
+
+	public static final class FakeCore {
+		public final FakeDatabase database = new FakeDatabase();
+		public static FakeCore get() { return new FakeCore(); }
+	}
+
+	public static final class FakeDatabase {
+		static Cursor cursor;
+		public Cursor query(String sql, String[] args, int flags) { return cursor; }
+	}
+
 	@Test public void conflictingEventCannotAuthorizeDownload() {
 		WeChatImageDownloader.BaseRow base = row(10, 1000, "chat", "", "", 0);
 		assertFalse(base.matchesEvent(event(42, 1001, "chat")));
@@ -147,7 +239,7 @@ public class WeChatImageDownloaderTest {
 
 	private static ImageEventIndex.Entry event(long localId, long serverId, String talker) {
 		ImageEventIndex index = new ImageEventIndex();
-		index.putIdentity(talker, localId, serverId, 100, 1);
+		index.putIdentity(talker, localId, serverId, 100, 1, null);
 		return index.select(talker, serverId, 100, 1, 1);
 	}
 

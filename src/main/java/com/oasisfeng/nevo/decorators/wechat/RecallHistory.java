@@ -8,11 +8,11 @@ import java.util.regex.Pattern;
 final class RecallHistory {
     private static final int LIMIT = 128;
     private static final Pattern PROMPT = Pattern.compile(
-            "^(?:\\[\\d+(?:条|則)?\\])?(?:你|对方|(?:\"[^\"]+\"|“[^”]+”)\\s*)?撤回了?一条消息$" );
+            "^(?:你|对方|(?:\"[^\"]+\"|“[^”]+”)\\s*)?撤回了?一条消息$");
     private final Set<Long> recalled = new LinkedHashSet<>();
 
     static boolean isPrompt(CharSequence text) {
-        return text != null && PROMPT.matcher(text).matches();
+        return text != null && PROMPT.matcher(NotificationMessages.stripUnreadPrefix(text.toString())).matches();
     }
     void add(long id) {
         if (id <= 0) return;

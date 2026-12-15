@@ -3,11 +3,54 @@ package com.oasisfeng.nevo.decorators.wechat;
 import org.junit.Test;
 
 import java.lang.reflect.InvocationTargetException;
+import java.util.Arrays;
 
 import static org.junit.Assert.*;
 
-/** Exercises the production constructor resolver without an Android runtime. */
-public class ImagePreviewRemoteViewsTest {
+/** Exercises placeholder targeting and module RemoteViews constructor resolution without an Android runtime. */
+public class ImagePreviewPresentationTest {
+    // --- Migrated from ImagePlaceholderPolicyTest ---
+
+    @Test public void onlyTheDisplayedImageLosesItsPlaceholder() {
+        assertEquals(2, ImagePreviewPresentation.targetPlaceholder(Arrays.asList(
+                row("[图片]", 9001, true), row("Synthetic text", 9002, true),
+                row("[图片]", 9003, true)), 9003));
+    }
+
+    @Test public void appendingTextDoesNotMoveTheImageTarget() {
+        assertEquals(0, ImagePreviewPresentation.targetPlaceholder(Arrays.asList(
+                row("[图片]", 9001, true), row("Synthetic later text", 9002, true)), 9001));
+    }
+
+    @Test public void unknownIdentityRequiresOneIncomingPlaceholder() {
+        assertEquals(1, ImagePreviewPresentation.targetPlaceholder(Arrays.asList(
+                row("[图片]", 0, false), row("图片", 0, true)), 0));
+        assertEquals(-1, ImagePreviewPresentation.targetPlaceholder(Arrays.asList(
+                row("[图片]", 0, true), row("[图片]", 0, true)), 0));
+    }
+
+    @Test public void missingOrConflictingExactIdentityDoesNotHideAnotherMessage() {
+        assertEquals(-1, ImagePreviewPresentation.targetPlaceholder(Arrays.asList(row("[图片]", 9001, true)), 9002));
+        assertEquals(-1, ImagePreviewPresentation.targetPlaceholder(Arrays.asList(
+                row("[图片]", 9001, true), row("[图片]", 9001, true)), 9001));
+    }
+
+    @Test public void ordinaryTextAndSelfMessagesRemainText() {
+        assertEquals(-1, ImagePreviewPresentation.targetPlaceholder(Arrays.asList(row("Synthetic [图片] text", 9001, true)), 9001));
+        assertEquals(-1, ImagePreviewPresentation.targetPlaceholder(Arrays.asList(row("[图片]", 9001, false)), 9001));
+        assertEquals(-1, ImagePreviewPresentation.targetPlaceholder(Arrays.asList(row(null, 9001, true)), 9001));
+        assertTrue(ImagePreviewPresentation.isPlaceholder("[图片]"));
+        assertTrue(ImagePreviewPresentation.isPlaceholder("图片"));
+        assertFalse(ImagePreviewPresentation.isPlaceholder("Synthetic [图片]"));
+        assertFalse(ImagePreviewPresentation.isPlaceholder(null));
+    }
+
+    private static ImagePreviewPresentation.Message row(String text, long serverId, boolean incoming) {
+        return new ImagePreviewPresentation.Message(text, serverId, incoming);
+    }
+
+    // --- Migrated from ImagePreviewRemoteViewsTest ---
+
     @Test public void createsLayoutWhenHostCannotQueryModulePackage() throws Throwable {
         ModuleInfo info = new ModuleInfo();
         LegacyViews views = create(LegacyViews.class, info, 123);
@@ -39,7 +82,7 @@ public class ImagePreviewRemoteViewsTest {
     }
 
     private static <T> T create(Class<T> type, ModuleInfo info, int layout) throws Throwable {
-        return ImagePreviewRemoteViews.create(type, ModuleInfo.class, info, layout);
+        return ImagePreviewPresentation.createModuleViews(type, ModuleInfo.class, info, layout);
     }
 
     static final class ModuleInfo {}

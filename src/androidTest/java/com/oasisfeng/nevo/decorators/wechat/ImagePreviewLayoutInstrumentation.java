@@ -127,14 +127,14 @@ final class ImagePreviewLayoutInstrumentation {
 		current.extras.putBoolean(WeChatRecallEvents.VERIFIED_KEY, true);
 		current.extras.putString(NotificationMessages.KEY, "synthetic-chat");
 		current.extras.putLong(NotificationMessages.SERVER_ID, 9001);
-		ImageNotificationIdentity captured = ImagePreviewLoader.notificationIdentity(current);
+		ImagePreviewLoader.Identity captured = ImagePreviewLoader.notificationIdentity(current);
 		check(captured != null, "verified source identity was not captured");
 		Notification preview = roundTrip(ImagePreviewLoader.buildPreviewNotification(module, module.getApplicationInfo(),
 				current, Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888), 91));
 		check(captured.equals(ImagePreviewLoader.notificationIdentity(preview)), "preview lost verified source identity");
 		current.extras.putString(NotificationMessages.KEY, "synthetic-other-chat");
 		current.extras.putLong(NotificationMessages.SERVER_ID, 9002);
-		check("synthetic-chat".equals(captured.talker) && captured.serverId == 9001,
+		check("synthetic-chat".equals(captured.talker()) && captured.serverId() == 9001,
 				"notification mutation changed the captured image identity");
 		preview.extras.remove(WeChatRecallEvents.VERIFIED_KEY);
 		check(ImagePreviewLoader.notificationIdentity(preview) == null, "unverified extras supplied an image identity");

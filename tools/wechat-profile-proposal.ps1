@@ -7,7 +7,7 @@ function New-WeChatReplyProfileProposal {
         [Parameter(Mandatory)][string[]]$GateMethods
     )
     $constant = 'RELEASE_' + ($VersionName -replace '\.', '_') + "_$VersionCode"
-    $label = "wechat-$VersionName-$VersionCode"
+    $label = "wechat-$VersionName/$VersionCode"
     $methods = ($GateMethods | ForEach-Object { '"' + $_ + '"' }) -join ', '
     [pscustomobject]@{
         ConstantName = $constant

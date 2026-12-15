@@ -14,8 +14,8 @@ public class ConversationManagerTest {
     @Test public void historicalIdentitiesHaveABoundedLifetime() {
         ConversationManager manager = new ConversationManager();
         for (int id = 0; id < 300; id++) manager.acceptTalker(manager.getConversation(id), "peer-" + id);
-        assertNull(manager.knownKeyForId(0));
-        assertEquals("peer-299", manager.knownKeyForId(299));
+        assertTrue(manager.idsForTalker("peer-0").isEmpty());
+        assertEquals("peer-299", manager.getConversation(299).key);
     }
 
     @Test public void recentlyUsedIdentitySurvivesOlderIdleEntries() {
@@ -25,7 +25,7 @@ public class ConversationManagerTest {
         assertSame(first, manager.getConversation(0));
         manager.getConversation(256);
         assertSame(first, manager.getConversation(0));
-        assertNull(manager.knownKeyForId(1));
+        assertTrue(manager.idsForTalker("peer-1").isEmpty());
     }
 
     @Test public void evictedInstancesCannotAcceptLateTalkerCallbacks() {
@@ -34,6 +34,6 @@ public class ConversationManagerTest {
         for (int id = 1; id <= 256; id++) manager.getConversation(id);
         assertFalse(manager.acceptTalker(first, "old-peer"));
         assertTrue(manager.acceptTalker(manager.getConversation(0), "new-peer"));
-        assertEquals("new-peer", manager.knownKeyForId(0));
+        assertEquals("new-peer", manager.getConversation(0).key);
     }
 }

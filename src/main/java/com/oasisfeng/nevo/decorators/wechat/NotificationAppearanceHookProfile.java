@@ -60,7 +60,7 @@ final class NotificationAppearanceHookProfile {
     static Image image(Class<?> views, Class<?> bundle, Class<?> conversation, Class<?> messaging) {
         Method remove = null;
         Reapply reapply = null;
-        try { remove = method(views, "removeFromParent", void.class, int.class); }
+        try { remove = WeChatReflect.declaredMethod(views, "removeFromParent", void.class, false, int.class); }
         catch (ReflectiveOperationException | RuntimeException unavailable) { /* Keep the system view. */ }
         try {
             Field flag = views.getDeclaredField("FLAG_REAPPLY_DISALLOWED");
@@ -68,8 +68,10 @@ final class NotificationAppearanceHookProfile {
             if (flag.getType() != int.class || !Modifier.isStatic(modifiers) || !Modifier.isFinal(modifiers))
                 throw new NoSuchFieldException("Unsupported RemoteViews reapply flag");
             flag.setAccessible(true);
-            reapply = new Reapply(method(views, "addFlags", void.class, int.class),
-                    method(views, "hasFlags", boolean.class, int.class), flag.getInt(null));
+            reapply = new Reapply(
+                    WeChatReflect.declaredMethod(views, "addFlags", void.class, false, int.class),
+                    WeChatReflect.declaredMethod(views, "hasFlags", boolean.class, false, int.class),
+                    flag.getInt(null));
         } catch (ReflectiveOperationException | RuntimeException unavailable) { /* Keep the placeholder. */ }
         return new Image(remove, reapply, messageData(conversation, bundle), messageData(messaging, bundle));
     }
@@ -94,20 +96,24 @@ final class NotificationAppearanceHookProfile {
         } catch (NoSuchMethodException legacy) {
             name = "createBigContentView";
         }
-        return new Header(method(builder, name, views),
-                field(builder, "mContext", context, false), field(builder, "mN", notification, false));
+        return builderHeader(builder, name, context, notification, views);
     }
 
     static Header collapsed(Class<?> builder, Class<?> context, Class<?> notification, Class<?> views)
             throws ReflectiveOperationException {
-        return new Header(method(builder, "createContentView", views),
-                field(builder, "mContext", context, false), field(builder, "mN", notification, false));
+        return builderHeader(builder, "createContentView", context, notification, views);
     }
 
     static Header compactHeadsUp(Class<?> builder, Class<?> context, Class<?> notification, Class<?> views)
             throws ReflectiveOperationException {
-        return new Header(method(builder, "createCompactHeadsUpContentView", views),
-                field(builder, "mContext", context, false), field(builder, "mN", notification, false));
+        return builderHeader(builder, "createCompactHeadsUpContentView", context, notification, views);
+    }
+
+    private static Header builderHeader(Class<?> builder, String methodName, Class<?> context,
+                                        Class<?> notification, Class<?> views) throws ReflectiveOperationException {
+        return new Header(WeChatReflect.declaredMethod(builder, methodName, views, false),
+                WeChatReflect.declaredField(builder, "mContext", context),
+                WeChatReflect.declaredField(builder, "mN", notification));
     }
 
     static Avatar avatar(Class<?> style, Class<?> baseStyle, Class<?> builder, Class<?> context,
@@ -117,30 +123,18 @@ final class NotificationAppearanceHookProfile {
         if (constant(style, "CONVERSATION_TYPE_LEGACY") != 0
                 || constant(style, "CONVERSATION_TYPE_NORMAL") != 1)
             throw new NoSuchFieldException("Unsupported conversation type constants");
-        return new Avatar(method(style, "makeMessagingView", views, int.class),
-                field(baseStyle, "mBuilder", builder, false),
-                field(builder, "mContext", context, false), field(builder, "mN", notification, false),
-                field(style, "mConversationType", int.class, true),
-                field(style, "mShortcutIcon", icon, true));
+        return new Avatar(WeChatReflect.declaredMethod(style, "makeMessagingView", views, false, int.class),
+                WeChatReflect.declaredField(baseStyle, "mBuilder", builder),
+                WeChatReflect.declaredField(builder, "mContext", context),
+                WeChatReflect.declaredField(builder, "mN", notification),
+                writableField(style, "mConversationType", int.class),
+                writableField(style, "mShortcutIcon", icon));
     }
 
-    private static Method method(Class<?> type, String name, Class<?> returns, Class<?>... args)
-            throws NoSuchMethodException {
-        Method method = type.getDeclaredMethod(name, args);
-        if (method.getReturnType() != returns || Modifier.isStatic(method.getModifiers()))
-            throw new NoSuchMethodException("Unsupported notification rendering method: " + name);
-        method.setAccessible(true);
-        return method;
-    }
-
-    private static Field field(Class<?> type, String name, Class<?> expected, boolean writable)
-            throws NoSuchFieldException {
-        Field field = type.getDeclaredField(name);
-        int modifiers = field.getModifiers();
-        if (field.getType() != expected || Modifier.isStatic(modifiers)
-                || (writable && Modifier.isFinal(modifiers)))
+    private static Field writableField(Class<?> type, String name, Class<?> expected) throws NoSuchFieldException {
+        Field field = WeChatReflect.declaredField(type, name, expected);
+        if (Modifier.isFinal(field.getModifiers()))
             throw new NoSuchFieldException("Unsupported notification rendering field: " + name);
-        field.setAccessible(true);
         return field;
     }
 

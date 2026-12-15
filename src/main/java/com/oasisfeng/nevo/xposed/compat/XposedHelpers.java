@@ -1,26 +1,40 @@
 package com.oasisfeng.nevo.xposed.compat;
 
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class XposedHelpers {
-	/** Each monitor owns its own weak map, so unrelated notification threads can run concurrently. */
-	private static final FieldStripe[] FIELD_STRIPES = new FieldStripe[16];
-	static {
-		for (int i = 0; i < FIELD_STRIPES.length; i++) FIELD_STRIPES[i] = new FieldStripe();
-	}
+	private static final ReferenceQueue<Object> FIELD_QUEUE = new ReferenceQueue<>();
+	private static final Map<WeakIdentityKey, Map<String, Object>> ADDITIONAL_FIELDS = new HashMap<>();
+	private static final ConcurrentHashMap<Class<?>, ConcurrentHashMap<String, Field>> FIELD_CACHE = new ConcurrentHashMap<>();
 
-	private static final class FieldStripe {
-		final Map<Object, Map<String, Object>> fields = new WeakHashMap<>();
+	private static final class WeakIdentityKey extends WeakReference<Object> {
+		private final int hash;
+
+		WeakIdentityKey(Object referent, ReferenceQueue<Object> queue) {
+			super(referent, queue);
+			this.hash = System.identityHashCode(referent);
+		}
+
+		@Override public int hashCode() { return hash; }
+
+		@Override public boolean equals(Object other) {
+			if (this == other) return true;
+			if (!(other instanceof WeakIdentityKey)) return false;
+			Object target = get();
+			return target != null && target == ((WeakIdentityKey) other).get();
+		}
 	}
 
 	private XposedHelpers() {}
 
-	private static FieldStripe fieldStripe(Object receiver) {
-		return FIELD_STRIPES[(System.identityHashCode(receiver) >>> 1) % FIELD_STRIPES.length];
+	private static void expungeStaleFields() {
+		for (Object stale; (stale = FIELD_QUEUE.poll()) != null; ) ADDITIONAL_FIELDS.remove(stale);
 	}
 
 	public static Class<?> findClass(String className, ClassLoader classLoader) {
@@ -42,24 +56,6 @@ public final class XposedHelpers {
 		throw new NoSuchMethodError(clazz.getName() + "." + methodName);
 	}
 
-	public static Method findMethodBestMatch(Class<?> clazz, String methodName, Class<?>... parameterTypes) {
-		Method best = null;
-		int bestScore = Integer.MAX_VALUE;
-		for (Class<?> current = clazz; current != null; current = current.getSuperclass()) {
-			for (Method method : current.getDeclaredMethods()) {
-				if (!methodName.equals(method.getName())) continue;
-				int score = score(method.getParameterTypes(), parameterTypes);
-				if (score < bestScore) {
-					best = method;
-					bestScore = score;
-				}
-			}
-		}
-		if (best == null) throw new NoSuchMethodError(clazz.getName() + "." + methodName);
-		best.setAccessible(true);
-		return best;
-	}
-
 	public static Object findAndHookMethod(Class<?> clazz, String methodName, Object... parameterTypesAndCallback) {
 		ParsedHook parsed = parseHook(parameterTypesAndCallback);
 		return XposedBridge.hookMethod(findMethodExact(clazz, methodName, parsed.parameterTypes), parsed.callback);
@@ -73,37 +69,32 @@ public final class XposedHelpers {
 		}
 	}
 
-	public static void setIntField(Object receiver, String fieldName, int value) {
-		try {
-			findField(receiver.getClass(), fieldName).setInt(receiver, value);
-		} catch (IllegalAccessException e) {
-			throw new IllegalStateException(e);
-		}
-	}
-
 	public static Object getAdditionalInstanceField(Object receiver, String key) {
-		FieldStripe stripe = fieldStripe(receiver);
-		synchronized (stripe) {
-			Map<String, Object> fields = stripe.fields.get(receiver);
+		if (receiver == null) return null;
+		synchronized (ADDITIONAL_FIELDS) {
+			expungeStaleFields();
+			Map<String, Object> fields = ADDITIONAL_FIELDS.get(new WeakIdentityKey(receiver, null));
 			return fields == null ? null : fields.get(key);
 		}
 	}
 
 	public static Object setAdditionalInstanceField(Object receiver, String key, Object value) {
-		FieldStripe stripe = fieldStripe(receiver);
-		synchronized (stripe) {
-			Map<String, Object> fields = stripe.fields.get(receiver);
+		if (receiver == null) return null;
+		synchronized (ADDITIONAL_FIELDS) {
+			expungeStaleFields();
+			WeakIdentityKey lookup = new WeakIdentityKey(receiver, null);
+			Map<String, Object> fields = ADDITIONAL_FIELDS.get(lookup);
 			Object previous = fields == null ? null : fields.get(key);
 			if (value == null) {
 				if (fields != null) {
 					fields.remove(key);
-					if (fields.isEmpty()) stripe.fields.remove(receiver);
+					if (fields.isEmpty()) ADDITIONAL_FIELDS.remove(lookup);
 				}
 				return previous;
 			}
 			if (fields == null) {
 				fields = new HashMap<>();
-				stripe.fields.put(receiver, fields);
+				ADDITIONAL_FIELDS.put(new WeakIdentityKey(receiver, FIELD_QUEUE), fields);
 			}
 			fields.put(key, value);
 			return previous;
@@ -111,6 +102,11 @@ public final class XposedHelpers {
 	}
 
 	private static Field findField(Class<?> clazz, String fieldName) {
+		return FIELD_CACHE.computeIfAbsent(clazz, ignored -> new ConcurrentHashMap<>())
+				.computeIfAbsent(fieldName, name -> resolveField(clazz, name));
+	}
+
+	private static Field resolveField(Class<?> clazz, String fieldName) {
 		for (Class<?> current = clazz; current != null; current = current.getSuperclass()) {
 			try {
 				Field field = current.getDeclaredField(fieldName);
@@ -137,39 +133,6 @@ public final class XposedHelpers {
 			}
 		}
 		return new ParsedHook(parameterTypes, callback);
-	}
-
-	private static int score(Class<?>[] declared, Class<?>[] requested) {
-		if (declared.length != requested.length) return Integer.MAX_VALUE;
-		int score = 0;
-		for (int i = 0; i < declared.length; i++) {
-			Class<?> wanted = wrap(declared[i]);
-			Class<?> actual = requested[i] == null ? null : wrap(requested[i]);
-			if (actual == null) {
-				if (declared[i].isPrimitive()) return Integer.MAX_VALUE;
-				score += 2;
-			} else if (wanted.equals(actual)) {
-				// Exact match.
-			} else if (wanted.isAssignableFrom(actual)) {
-				score += 1;
-			} else {
-				return Integer.MAX_VALUE;
-			}
-		}
-		return score;
-	}
-
-	private static Class<?> wrap(Class<?> type) {
-		if (type == null || !type.isPrimitive()) return type;
-		if (type == boolean.class) return Boolean.class;
-		if (type == byte.class) return Byte.class;
-		if (type == char.class) return Character.class;
-		if (type == short.class) return Short.class;
-		if (type == int.class) return Integer.class;
-		if (type == long.class) return Long.class;
-		if (type == float.class) return Float.class;
-		if (type == double.class) return Double.class;
-		return Void.class;
 	}
 
 	private static final class ParsedHook {

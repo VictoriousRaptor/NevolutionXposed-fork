@@ -18,6 +18,12 @@ public class WeChatVoiceAdapterTest {
         assertFalse(WeChatVoiceAdapter.audioReceived(0, 0, 5));
         assertTrue(WeChatVoiceAdapter.audioReceived(128, 128, 6));
     }
+    @Test public void conversationTypeMatchesBothGroupChatroomSuffixes() {
+        assertEquals(2, WeChatVoiceAdapter.conversationType("synthetic@chatroom"));
+        assertEquals(2, WeChatVoiceAdapter.conversationType("synthetic@im.chatroom"));
+        assertEquals(1, WeChatVoiceAdapter.conversationType("synthetic-peer"));
+        assertEquals(1, WeChatVoiceAdapter.conversationType(null));
+    }
     public static class Signature {
         public static String staticText() { return ""; }
         public int wrongReturn() { return 0; }
@@ -27,27 +33,27 @@ public class WeChatVoiceAdapterTest {
     public static class Message extends BaseMessage {}
     public enum Resource { AUDIO }
     @Test public void audioResourceUsesTypedValueOfInsteadOfObfuscatedField() throws Exception {
-        java.lang.reflect.Method valueOf = WeChatVoiceAdapter.method(Resource.class, "valueOf",
+        java.lang.reflect.Method valueOf = WeChatReflect.declaredMethod(Resource.class, "valueOf",
                 Resource.class, true, String.class);
         assertSame(Resource.AUDIO, valueOf.invoke(null, "AUDIO"));
-        try { WeChatVoiceAdapter.method(Resource.class, "valueOf", Object.class, true, String.class); fail(); }
+        try { WeChatReflect.declaredMethod(Resource.class, "valueOf", Object.class, true, String.class); fail(); }
         catch (NoSuchMethodException expected) { }
     }
     @Test public void privateInheritedMessageIdentityIsResolvedWithoutDecompilerAliases() throws Exception {
         Message message = new Message();
-        java.lang.reflect.Field field = WeChatVoiceAdapter.field(Message.class, "field_msgSvrId", long.class);
+        java.lang.reflect.Field field = WeChatReflect.instanceField(Message.class, "field_msgSvrId", long.class);
         field.setLong(message, 123);
         assertEquals(123, field.getLong(message));
     }
-    @Test public void methodRejectsWrongReturnAndStaticness() throws Exception {
-        try { WeChatVoiceAdapter.method(Signature.class, "staticText", String.class, false); fail(); }
-        catch (NoSuchMethodException expected) { }
-        try { WeChatVoiceAdapter.method(Signature.class, "wrongReturn", long.class, false); fail(); }
-        catch (NoSuchMethodException expected) { }
-        assertNotNull(WeChatVoiceAdapter.method(Signature.class, "staticText", String.class, true));
+    @Test public void methodRejectsWrongReturnAndStaticness() {
+        try { WeChatReflect.concreteMethod(Signature.class, "staticText", String.class); fail(); }
+        catch (IllegalStateException expected) { }
+        try { WeChatReflect.concreteMethod(Signature.class, "wrongReturn", long.class); fail(); }
+        catch (IllegalStateException expected) { }
+        assertNotNull(WeChatReflect.staticMethod(Signature.class, "staticText", String.class));
     }
     @Test public void fieldsRejectStaticIdentity() throws Exception {
-        try { WeChatVoiceAdapter.field(Signature.class, "field", long.class); fail(); }
-        catch (NoSuchFieldException expected) { }
+        try { WeChatReflect.instanceField(Signature.class, "field", long.class); fail(); }
+        catch (IllegalStateException expected) { }
     }
 }

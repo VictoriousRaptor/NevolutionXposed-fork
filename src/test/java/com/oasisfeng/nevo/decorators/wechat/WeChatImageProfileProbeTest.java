@@ -10,7 +10,7 @@ public class WeChatImageProfileProbeTest {
         assertNotNull(resolved.initial);
         java.util.List<java.lang.reflect.Method> hooked = new java.util.ArrayList<>();
         WeChatImageEvents events = new WeChatImageEvents();
-        assertTrue(events.installResolved(resolved, (method, callback) -> hooked.add(method)));
+        assertTrue(events.installResolved(resolved, (method, callback) -> { hooked.add(method); return null; }));
         assertEquals(5, hooked.size());
         assertTrue(hooked.contains(resolved.serverId));
         assertTrue(hooked.contains(resolved.pathMethod));
@@ -83,17 +83,32 @@ public class WeChatImageProfileProbeTest {
         WeChatImageEvents events = new WeChatImageEvents();
         WeChatImageEvents.Resolved r = WeChatImageEvents.resolve(profile(),WeChatImageProfileProbeTest::eventClass);
         java.util.List<com.oasisfeng.nevo.xposed.compat.XC_MethodHook> callbacks = new java.util.ArrayList<>();
+        int[] unhooked = {0};
         assertFalse(events.installResolved(r,(method,callback) -> {
             callbacks.add(callback);
             if (callbacks.size() == 2) throw new IllegalStateException("synthetic hook failure");
+            return () -> unhooked[0]++;
         }));
+        assertEquals(1, unhooked[0]);
         assertFalse(events.isAvailable());
-        assertTrue(events.installResolved(r,(method,callback) -> {}));
+        assertTrue(events.installResolved(r,(method,callback) -> null));
         // A failed installation's callbacks must remain inert even after a later successful retry.
         java.lang.reflect.Method after = callbacks.get(0).getClass().getDeclaredMethod("afterHookedMethod",
             com.oasisfeng.nevo.xposed.compat.XC_MethodHook.MethodHookParam.class);
         after.setAccessible(true);
         after.invoke(callbacks.get(0),new Object[]{null});
+    }
+
+    @Test public void profileCarriesResourcePackageAndStaticPathFlag() {
+        assertEquals("nw5", WeChatImageProfile.forVersion("8.0.79", 3182).resourcePackage);
+        assertEquals("nw5", WeChatImageProfile.forVersion("8.0.79", 3183).resourcePackage);
+        assertEquals("pw5", WeChatImageProfile.forVersion("8.0.80", 3200).resourcePackage);
+        assertEquals("pw5", WeChatImageProfile.forVersion("8.0.80", 3202).resourcePackage);
+        assertEquals("jv5", WeChatImageProfile.forVersion("8.0.80", 3220).resourcePackage);
+        assertNull(WeChatImageProfile.forVersion("8.0.79", 3200).resourcePackage);
+        assertTrue(WeChatImageProfile.forVersion("8.0.77", 3160).staticPathMethod);
+        assertTrue(WeChatImageProfile.forVersion("8.0.77", 3141).staticPathMethod);
+        assertFalse(WeChatImageProfile.forVersion("8.0.80", 3202).staticPathMethod);
     }
     public static class State { public Object d(String key) { throw new AssertionError(); } public Object f(String key) { throw new AssertionError("probe invoked state"); } }
     public static class BadState { public String f(String key) { return "wrong"; } }

@@ -300,7 +300,7 @@ final class ConversationRoundInstrumentation {
             fixture.controller.onReplySubmitted(fixture.id, target);
             fixture.controller.onReplySubmitted(fixture.id, target);
             pending.accept("synthetic-peer");
-            check("synthetic-peer".equals(fixture.conversation.knownKey()),
+            check("synthetic-peer".equals(fixture.conversation.key),
                     "old/repeated round cleanup invalidated C's pending identity lookup");
             check(fixture.captureRead() != null, "resolved surviving C cannot be matched for a real read event");
             fixture.texts("C");
@@ -366,7 +366,7 @@ final class ConversationRoundInstrumentation {
                 ConversationManager manager = (ConversationManager) field.get(this);
                 List<Notification> archive = new ArrayList<>(getArchivedNotifications(id));
                 Notification notification = raw(context, text, time, 0, WeChatNotificationRemoval.nextToken());
-                conversation.key = conversation.resolvedKey = null;
+                conversation.key = null;
                 Conversation view = manager.snapshot(conversation, notification);
                 normalize(view, notification, archive.toArray(new Notification[0]));
                 cache(id, notification);

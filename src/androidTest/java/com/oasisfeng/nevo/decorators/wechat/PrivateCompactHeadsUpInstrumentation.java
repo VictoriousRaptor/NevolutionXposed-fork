@@ -78,7 +78,7 @@ final class PrivateCompactHeadsUpInstrumentation {
                 Notification group = notice(context, true, false);
                 checkKnownTemplateFallback(context, group, "group compact template was changed");
                 Notification bot = notice(context, false, false);
-                bot.extras.putInt(ConversationClassification.TYPE, ConversationTypePolicy.BOT);
+                bot.extras.putInt(ConversationClassification.TYPE, ConversationManager.Conversation.TYPE_BOT);
                 checkKnownTemplateFallback(context, bot, "bot compact template was changed");
                 Notification unnormalized = notice(context, false, false);
                 unnormalized.extras.remove(NotificationMessages.STORED);

@@ -24,9 +24,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
+import java.util.function.Predicate;
 
 import static android.os.Build.VERSION.SDK_INT;
 import static android.os.Build.VERSION_CODES.P;
@@ -37,7 +38,6 @@ import static androidx.core.app.NotificationCompat.EXTRA_SELF_DISPLAY_NAME;
 
 /** Common Android adapter for all notification/reply paths. */
 final class NotificationMessages {
-    static final String REPLY_ID = "nevo.replyId";
     static final String STORED = "nevo.messagesNormalized";
     static final String TITLE = "nevo.conversationTitle";
     static final String KEY = "nevo.conversationKey";
@@ -46,10 +46,68 @@ final class NotificationMessages {
     static final String SERVER_ID = "nevo.wechat.messageServerId";
     static final String RECALLED_IDS = "nevo.wechat.recalledServerIds";
     static final String RECALL_PROMPT = "nevo.wechat.recallPrompt";
+    static final String SENDER_MESSAGE_SEPARATOR = ": ";
     static final String REMOTE_INPUT_HISTORY_ITEMS = "android.remoteInputHistoryItems";
     static final String REMOTE_INPUT_SPINNER = "android.remoteInputSpinner";
     static final String HIDE_SMART_REPLIES = "android.hideSmartReplies";
-    private static final Pattern UNREAD_COUNT_PREFIX = Pattern.compile("^\\[\\d+(?:条|則)?\\]");
+
+    record UnreadPrefix(int count, boolean hasUnit, String rest) {}
+
+    /** Use the original ticker, independently of native reply objects or conversation type. */
+    static boolean isChat(CharSequence ticker) {
+        if (ticker == null) return false;
+        for (int i = 1; i < ticker.length(); i++) if (ticker.charAt(i) == ':') return true;
+        return false;
+    }
+
+    /** Parses a leading unread count prefix like "[2条]", "[2則]", or "[2]". Returns null if absent. */
+    static UnreadPrefix parseUnreadPrefix(String text) {
+        if (text == null || text.length() < 3 || text.charAt(0) != '[') return null;
+        int end = text.indexOf(']');
+        if (end < 2) return null;
+        int digitsEnd = end;
+        char unit = text.charAt(end - 1);
+        boolean hasUnit = unit == '条' || unit == '則';
+        if (hasUnit) digitsEnd = end - 1;
+        if (digitsEnd <= 1) return null;
+        int count = 0;
+        for (int i = 1; i < digitsEnd; i++) {
+            char c = text.charAt(i);
+            if (c < '0' || c > '9') return null;
+            if (count > (Integer.MAX_VALUE - (c - '0')) / 10) return null;
+            count = count * 10 + (c - '0');
+        }
+        return new UnreadPrefix(count, hasUnit, text.substring(end + 1));
+    }
+
+    static String stripUnreadPrefix(String text) {
+        UnreadPrefix parsed = parseUnreadPrefix(text);
+        return parsed != null ? parsed.rest() : text;
+    }
+
+    /** Chooses prior notification generations needed to rebuild a conversation transcript. */
+    static <T> List<T> priorHistory(List<T> archive, T current, Predicate<T> normalized, Predicate<T> eligible) {
+        if (normalized.test(current)) return Collections.emptyList();
+        int end = archive.size();
+        for (int i = end - 1; i >= 0; i--) if (archive.get(i) == current) {
+            end = i;
+            break;
+        }
+        int start = 0;
+        for (int i = end - 1; i >= 0; i--) {
+            T older = archive.get(i);
+            if (older != current && eligible.test(older) && normalized.test(older)) {
+                start = i;
+                break;
+            }
+        }
+        List<T> prior = new ArrayList<>();
+        for (int i = start; i < end; i++) {
+            T older = archive.get(i);
+            if (older != current && eligible.test(older)) prior.add(older);
+        }
+        return prior;
+    }
     private static final Set<String> IDENTITY_KEYS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             STORED, TITLE, KEY, PEER_ID,
             SERVER_ID, RECALLED_IDS, RECALL_PROMPT, WeChatRecallEvents.VERIFIED_KEY,
@@ -63,6 +121,7 @@ final class NotificationMessages {
     private static final String KEY_TEXT = "text";
     private static final String KEY_TIMESTAMP = "time";
     private static final String KEY_SENDER = "sender";
+    private static final String KEY_PERSON = "person";
     @RequiresApi(P) private static final String KEY_SENDER_PERSON = "sender_person";
     private static final String KEY_DATA_MIME_TYPE = "type";
     private static final String KEY_DATA_URI= "uri";
@@ -95,7 +154,7 @@ final class NotificationMessages {
         bundle.putLong(KEY_TIMESTAMP, message.getTimestamp());        // Must be included even for 0
         final Person sender = message.getPerson();
         if (sender != null) {
-            bundle.putBundle("person", sender.toBundle());
+            bundle.putBundle(KEY_PERSON, sender.toBundle());
             bundle.putCharSequence(KEY_SENDER, sender.getName());    // Legacy listeners need this
             if (SDK_INT >= P) bundle.putParcelable(KEY_SENDER_PERSON, toAndroidPerson(sender));
         }
@@ -131,14 +190,14 @@ final class NotificationMessages {
     private static Message incoming(Conversation conversation, Notification notification, boolean translateEmoji) {
         CharSequence raw = NotificationMarkdown.originalText(notification.extras);
         if (TextUtils.isEmpty(raw)) return null;
-        String text = UNREAD_COUNT_PREFIX.matcher(raw.toString()).replaceFirst("");
-        int colon = text.indexOf(WeChatMessage.SENDER_MESSAGE_SEPARATOR);
+        String text = stripUnreadPrefix(raw.toString());
+        int colon = text.indexOf(SENDER_MESSAGE_SEPARATOR);
         String sender = null;
         if (colon > 0) {
             String prefix = text.substring(0, colon);
             if (conversation.isGroupChat() || TextUtils.equals(prefix, conversation.title)) {
                 sender = prefix;
-                text = text.substring(colon + WeChatMessage.SENDER_MESSAGE_SEPARATOR.length());
+                text = text.substring(colon + SENDER_MESSAGE_SEPARATOR.length());
             }
         }
         // Ticker and car history can lag behind EXTRA_TEXT. Neither determines direction.
@@ -155,7 +214,7 @@ final class NotificationMessages {
         if (text == null) return null;
         Person person = null;
         if (SDK_INT >= P) {
-            Parcelable value = bundle.getParcelable("sender_person");
+            Parcelable value = bundle.getParcelable(KEY_SENDER_PERSON);
             if (value instanceof android.app.Person) {
                 android.app.Person nativePerson = (android.app.Person) value;
                 Context context = NevoDecoratorService.getAppContext();
@@ -167,14 +226,13 @@ final class NotificationMessages {
                         .setIcon(icon).build();
             }
         }
-        if (person == null && bundle.getBundle("person") != null) person = Person.fromBundle(bundle.getBundle("person"));
-        CharSequence sender = bundle.getCharSequence("sender");
-        Bundle extras = bundle.getBundle("extras");
-        boolean moduleReply = extras != null && !TextUtils.isEmpty(extras.getString(REPLY_ID));
+        if (person == null && bundle.getBundle(KEY_PERSON) != null) person = Person.fromBundle(bundle.getBundle(KEY_PERSON));
+        CharSequence sender = bundle.getCharSequence(KEY_SENDER);
+        Bundle extras = bundle.getBundle(KEY_EXTRAS_BUNDLE);
         MessageIdentityPolicy.Identity identity = MessageIdentityPolicy.resolve(person != null,
-                sender == null ? null : sender.toString(), moduleReply, messagingContext);
+                sender == null ? null : sender.toString(), messagingContext);
         if (BuildConfig.DEBUG) Log.d("WeChat.Identity", "source=bundle person=" + (person != null)
-                + " sender=" + (sender != null) + " moduleReply=" + moduleReply
+                + " sender=" + (sender != null)
                 + " context=" + messagingContext + " result=" + identity);
         if (identity == MessageIdentityPolicy.Identity.UNKNOWN && historical) return null;
         if (identity == MessageIdentityPolicy.Identity.SELF) person = null;
@@ -182,12 +240,12 @@ final class NotificationMessages {
             person = TextUtils.isEmpty(sender) || (!conversation.isGroupChat() && TextUtils.equals(sender, conversation.title))
                     ? peer(conversation, null) : new Person.Builder().setName(sender).build();
         }
-        Message message = new Message(text, bundle.getLong("time", 0), person);
+        Message message = new Message(text, bundle.getLong(KEY_TIMESTAMP, 0), person);
         if (extras != null) message.getExtras().putAll(extras);
         message.getExtras().remove(NotificationMarkdown.RAW_TEXT);
         message.getExtras().remove(NotificationMarkdown.OWNER);
-        String mime = bundle.getString("type");
-        Parcelable uri = bundle.getParcelable("uri");
+        String mime = bundle.getString(KEY_DATA_MIME_TYPE);
+        Parcelable uri = bundle.getParcelable(KEY_DATA_URI);
         if (mime != null && uri instanceof android.net.Uri) message.setData(mime, (android.net.Uri) uri);
         return message;
     }
@@ -199,10 +257,10 @@ final class NotificationMessages {
                 currentToken = WeChatNotificationRemoval.nextToken());
         round.end(current.extras.getLong(WeChatNotificationRemoval.READ_THROUGH_TOKEN));
         final long token = currentToken;
-        List<Notification> prior = NotificationHistoryWindow.prior(archive, current,
+        List<Notification> prior = priorHistory(archive, current,
                 n -> n.extras.getBoolean(STORED),
                 n -> belongsTo(conversation, n) && round.retains(n.extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN))
-                        && (n.extras.getBoolean(STORED) || (WeChatMessage.isChat(n.tickerText) && !n.extras.getBoolean(RECALL_PROMPT)))
+                        && (n.extras.getBoolean(STORED) || (isChat(n.tickerText) && !n.extras.getBoolean(RECALL_PROMPT)))
                         && n.extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN) != token);
         if (conversation.notificationPeerId == null) {
             Notification identity = current;
@@ -229,7 +287,7 @@ final class NotificationMessages {
         // Old module snapshots may contain self rows. They are no longer a transcript source.
         entries.removeIf(entry -> entry.value.getPerson() == null || entry.value.getExtras().getBoolean(RECALL_PROMPT)
                 || recalls.contains(entry.value.getExtras().getLong(SERVER_ID)));
-        if (!conversation.isGroupChat() && conversation.getType() != Conversation.TYPE_BOT_MESSAGE) {
+        if (!conversation.isGroupChat() && conversation.getType() != Conversation.TYPE_BOT) {
             if (conversation.icon == null) for (int i = entries.size() - 1; i >= 0; i--) {
                 Person person = entries.get(i).value.getPerson();
                 if (person.getIcon() != null && isKnownPeer(conversation, current, entries.get(i))) {
@@ -237,16 +295,17 @@ final class NotificationMessages {
                 }
             }
             Person canonical = peer(conversation, null);
-            List<MessageIdentityPolicy.Entry<Message>> normalized = new ArrayList<>();
+            List<MessageIdentityPolicy.Entry<Message>> normalized = new ArrayList<>(entries.size());
             for (MessageIdentityPolicy.Entry<Message> entry : entries) {
                 Message message = entry.value;
-                if (isKnownPeer(conversation, current, entry)) {
+                if (isKnownPeer(conversation, current, entry) && !samePerson(message.getPerson(), canonical)) {
                     Message replacement = new Message(message.getText(), message.getTimestamp(), canonical);
                     replacement.getExtras().putAll(message.getExtras());
                     if (message.getDataMimeType() != null) replacement.setData(message.getDataMimeType(), message.getDataUri());
-                    message = replacement;
+                    addEntry(normalized, replacement, entry.source);
+                } else {
+                    normalized.add(entry);
                 }
-                addEntry(normalized, message, entry.source);
             }
             entries = normalized;
         }
@@ -304,6 +363,17 @@ final class NotificationMessages {
         extras.remove(REMOTE_INPUT_HISTORY_ITEMS);
         extras.putBoolean(REMOTE_INPUT_SPINNER, false);
         extras.putBoolean(HIDE_SMART_REPLIES, false);
+    }
+
+    private static boolean samePerson(Person a, Person b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        return TextUtils.equals(a.getName(), b.getName())
+                && Objects.equals(a.getKey(), b.getKey())
+                && Objects.equals(a.getUri(), b.getUri())
+                && a.isBot() == b.isBot()
+                && a.isImportant() == b.isImportant()
+                && a.getIcon() == b.getIcon();
     }
 
     private static boolean isKnownPeer(Conversation conversation, Notification current, MessageIdentityPolicy.Entry<Message> entry) {
@@ -380,8 +450,7 @@ final class NotificationMessages {
         long serverId = message.getExtras().getLong(SERVER_ID);
         Object signature = serverId > 0 ? Arrays.asList(identity, "server", serverId)
                 : Arrays.asList(identity, string(message.getText()), message.getDataMimeType(), message.getDataUri());
-        entries.add(new MessageIdentityPolicy.Entry<>(message, message.getTimestamp(), signature,
-                person == null ? message.getExtras().getString(REPLY_ID) : null, source,
+        entries.add(new MessageIdentityPolicy.Entry<>(message, message.getTimestamp(), signature, source,
                 serverId > 0 ? signature : null));
     }
 
@@ -419,7 +488,7 @@ final class NotificationMessages {
         Parcelable[] messages = notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES);
         if (messages != null) for (Parcelable message : messages) {
             if (!(message instanceof Bundle)) continue;
-            Bundle extras = ((Bundle) message).getBundle("extras");
+            Bundle extras = ((Bundle) message).getBundle(KEY_EXTRAS_BUNDLE);
             if (extras != null && extras.getLong(SERVER_ID) == serverId) return true;
         }
         return false;
@@ -432,7 +501,7 @@ final class NotificationMessages {
         Parcelable[] messages = notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES);
         if (messages != null) for (Parcelable message : messages) {
             if (!(message instanceof Bundle)) continue;
-            Bundle metadata = ((Bundle) message).getBundle("extras");
+            Bundle metadata = ((Bundle) message).getBundle(KEY_EXTRAS_BUNDLE);
             if (metadata != null && metadata.getLong(SERVER_ID) == serverId
                     && metadata.getLong(MESSAGE_NOTIFICATION_TOKEN) == token) return true;
         }
