@@ -16,9 +16,19 @@ import java.util.Map;
 import org.junit.Test;
 
 public class RemotePreferenceStoreTest {
+	@Test public void quickReplyDefaultsOnAndKeepsExplicitChoicesWhenUpgradingFrom15() {
+		String key = RemotePreferenceStore.KEY_QUICK_REPLY;
+		assertEquals(16, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
+		Map<String, Boolean> upgraded = RemotePreferenceStore.migratedLocalValues(Collections.emptyMap(), 15);
+		assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(upgraded, Collections.emptyMap()).get(key));
+		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(upgraded, Collections.singletonMap(key, false)).get(key));
+		Map<String, Boolean> explicit = RemotePreferenceStore.migratedLocalValues(Collections.singletonMap(key, false), 15);
+		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(explicit, Collections.singletonMap(key, true)).get(key));
+	}
+
 	@Test public void clawBotForwardDefaultsOffAndMigratesIndependentlyOfNotificationEnhancement() {
 		String key = RemotePreferenceStore.KEY_CLAWBOT_FORWARD;
-		assertEquals(15, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
+		assertTrue(RemotePreferenceStore.CURRENT_SCHEMA_VERSION >= 15);
 		Map<String, Boolean> upgraded = RemotePreferenceStore.migratedLocalValues(
 				Collections.singletonMap(RemotePreferenceStore.KEY_ENABLED, false), 14);
 		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(upgraded, Collections.emptyMap()).get(key));

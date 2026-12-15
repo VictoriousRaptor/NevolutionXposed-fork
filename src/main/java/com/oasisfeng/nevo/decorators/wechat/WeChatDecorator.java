@@ -92,6 +92,7 @@ public class WeChatDecorator extends NevoDecoratorService {
 		private final WeChatRecallEvents recallEvents = new WeChatRecallEvents();
 		private final WeChatAvatar avatars = new WeChatAvatar();
 		static final String PREF_VOICE = "WeChatDecorator.voice_auto_transcribe";
+		private static final String PREF_QUICK_REPLY = "WeChatDecorator.quick_reply";
 		private final WeChatVoiceAdapter voiceAdapter = new WeChatVoiceAdapter();
 		private final VoiceTranscriptionQueue voiceQueue = new VoiceTranscriptionQueue(SystemClock::elapsedRealtime, this::scheduleVoice,
 				stage -> { if (BuildConfig.DEBUG) Log.d("WeChat.Voice", "stage=" + stage); });
@@ -173,7 +174,7 @@ public class WeChatDecorator extends NevoDecoratorService {
 			int waitMillis = ImagePreviewPolicy.waitMillis(imageWait);
 			imagePreviews.setWaitMillis(waitMillis);
 
-			mMessagingBuilder = new MessagingBuilder(getAppContext(), mReplyController);		// Must be called after loadPreferences().
+			mMessagingBuilder = new MessagingBuilder(getAppContext(), mReplyController, pref.getBoolean(PREF_QUICK_REPLY, true));
 			if (!mRoundResetReceiverRegistered) {
 				ContextCompat.registerReceiver(getAppContext(), mRoundResetReceiver,
 						new IntentFilter(WeChatNotificationRemoval.ACTION_RESET_ROUND), ContextCompat.RECEIVER_EXPORTED);

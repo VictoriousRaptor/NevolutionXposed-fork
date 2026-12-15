@@ -8,7 +8,7 @@
     - `module.prop`：`minApiVersion=102`、`targetApiVersion=102`、`staticScope=true`、`exceptionMode=protective`、`autoHotReload=false`
     - `scope.list`：`com.android.systemui`、`com.tencent.mm`
     - `java_init.list`：`com.oasisfeng.nevo.xposed.MainHook`
-- **SDK 与版本基线**：`minSdk 26`、`targetSdk 34`、`compileSdk 37`（minor 2）；模块版本号与 `versionCode` 以 `build.gradle` 为准（当前为 `3.8.0` / `versionCode 24`）。
+- **SDK 与版本基线**：`minSdk 26`、`targetSdk 34`、`compileSdk 37`（minor 2）；模块版本号与 `versionCode` 以 `build.gradle` 为准（当前为 `3.9.0` / `versionCode 25`）。
 - **核心能力**：
   - 通知栏直接回复：原生 `PendingIntent` 优先，辅以车载模式门禁绕过（`WeChatReplyRuntime` / `WeChatReplyProfile`，覆盖 `MMAutoMessageReplyReceiver`、`RemoteInput` 辅助方法与三个门禁方法）及合成回复兜底；提交即结束当前会话轮次，并执行本地 UI 确认与本人回复回显。
   - 会话历史与已读/撤回联动：统一文字与媒体占位历史、基于稳定服务端消息 ID 的重复发布去重、撤回历史裁剪，以及受精确版本门禁限制的独立原生已读 observer（`WeChatReadEvents`）。
@@ -79,7 +79,7 @@
 
 - **独立画像与签名门禁**：回复、图片/中图/大图、独立已读、撤回、Emoji、头像、语音、键盘与 ClawBot 转发各自独立判定；精确匹配要求 `versionName` 与 `versionCode` 同时命中。仅回复、图片、撤回和 Emoji 支持经 `WeChatProfileSelector` 做同版本名、唯一完整签名命中的实验性探测，其余功能（如独立已读、头像、语音、中图资源及 ClawBot 转发）无同名回退；键盘放行基于未混淆覆写与严格签名校验，无版本白名单。
 - **异常边界与保守回退**：捕获 `Throwable` 时必须调用 `XposedBridge.rethrowFrameworkError(...)`，避免吞掉 `XposedFrameworkError`。任何 hook 安装、签名校验或反射解析失败都必须保守降级，不得阻断微信或 SystemUI 主流程。Hook Android Framework 私有或可能被内联的方法时，按需调用 `deoptimize` 防止 boot image 内联绕过。
-- **资源可见性与配置迁移**：微信进程内展示的通知固定文案（回复按钮、输入框、本人名称、渠道名称）使用代码内固定中文常量，避免依赖微信查询模块包；修改 `RemotePreferenceStore` 配置项时，须同步递增 `CURRENT_SCHEMA_VERSION`（当前为 `15`）、清理废弃键并补齐迁移单元测试。
+- **资源可见性与配置迁移**：微信进程内展示的通知固定文案（回复按钮、输入框、本人名称、渠道名称）使用代码内固定中文常量，避免依赖微信查询模块包；修改 `RemotePreferenceStore` 配置项时，须同步递增 `CURRENT_SCHEMA_VERSION`（当前为 `16`）、清理废弃键并补齐迁移单元测试。
 - **日志与性能**：热路径调试日志仅在 `BuildConfig.DEBUG` 下输出；诊断日志只记录结构化阶段、匹配类型与计数，严禁记录消息正文、联系人、账号或 talker。
 
 ## Hook、版本限定与适配文档同步

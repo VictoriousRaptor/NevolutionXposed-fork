@@ -17,6 +17,8 @@
 
 	<string name="decorator_wechat_title">WeChat</string>
 	<string name="decorator_wechat_description">Better notification for WeChat: Messaging Style, Direct Reply and Clear to Mark Read.</string>
+	<string name="decorator_wechat_quick_reply_title">Quick replies</string>
+	<string name="decorator_wechat_quick_reply_description">Show preset replies in supported WeChat notifications. Tap a phrase to send it. Restart the WeChat process after changing this setting.</string>
 	<string name="decorator_wechat_markdown_title">Markdown in notifications</string>
 	<string name="decorator_wechat_preserve_emoji_title">Keep original emoji in notifications</string>
 	<string name="decorator_wechat_preserve_emoji_description">Keep Unicode emoji instead of WeChat’s emoji labels or [表情] placeholder. Applies to new notifications on supported WeChat versions. Does not display sticker images.</string>

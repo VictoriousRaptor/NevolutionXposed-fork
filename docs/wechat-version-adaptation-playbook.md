@@ -17,6 +17,13 @@
 - **图片事件与中图资源（`WeChatImageProfile` / `WeChatImageEvents`）**：`WeChatImageProfile.CANDIDATES` 统一维护全部已核对图片画像及对应中图资源包 `resourcePackage`（含 `8.0.79/3182` 与 `3183` 的 `nw5` 精确对等、`8.0.80/3200` 与 `3202` 的 `pw5`、`8.0.80/3220` 的 `jv5`）；中图解析仅在 `MatchKind.EXACT` 且 `resourcePackage != null` 时启用。`WeChatImageEvents.installResolved(...)` 在 5 个 hook 安装中途发生任一失败时，保持回调惰性（`active=false`、`available=false`）并逆序回滚卸载（`unhook`）已安装的句柄，卸载异常仅记录 `events_unhook_failed`。
 - **画像候选正缓存（`WeChatProfileSelector.sharedPreferencesCache`）**：`MainHook.openProfileCache(Context)` 通过 `WeChatProfileSelector.sharedPreferencesCache(context.getSharedPreferences(WeChatProfileSelector.CACHE_GROUP, Context.MODE_PRIVATE))` 读写微信应用自身私有偏好组 `nevo_wechat_profile_cache`，使用 `.apply()` 持久化非敏感候选 ID（按功能、版本名、长版本码、更新时间与适配器修订号隔离），不再使用已移除的独立 `WeChatProfileCache` 或模块侧 provider；每次新进程命中缓存时仍须重新通过完整运行时签名校验。
 
+## 通知栏快捷回复
+
+- 微信主进程的通知增强开启时，`WeChatDecorator.Local.onCreate(SharedPreferences)` 读取默认开启的 `WeChatDecorator.quick_reply`（设置 schema 16）。修改后重启微信进程。快捷短语适用于现有可回复的私聊和群聊通知。原生回复保持既有可用性判定，合成回复仍经过 `WeChatReplyProfile` 的版本匹配和完整签名门禁。
+- `NotificationMessages.rebuild()` 先按现有规则生成当前通知轮次。`MessagingBuilder` 从该结果取最后一条来信，按最后一句的本地句式选取「好的」「收到」，判为确认问句时在前面加入「是的」「不是」。媒体及语音转写使用普通短语。撤回后重建的卡片随实际展示内容刷新候选词。
+- Android 9 起在现有自由文本回复动作的 `RemoteInput` 上设置预设选项，Android 10 起显式要求点选即发送。提交仍走原有动作与读/回显流程。原卡片完成刷新时收起快捷短语，后续来信按现有轮次恢复候选。Android 8、系统未展示候选或开关关闭时，可继续使用已有手动回复入口。
+- 沿用 `NX_REPLY` 的派发诊断，无候选词或消息正文日志。回归覆盖确认问句和开放式问题、媒体更新、撤回后最新来信、同一动作的手输、回复后收起及下一轮恢复。按钮布局与真实收发应在目标系统上分别验收。
+
 ## 微信 8.0.80 的 ClawBot 转发
 
 微信主进程初始化时按 `versionName=8.0.80` 与 `versionCode=3200、3202 或 3220` 同时精确匹配。安装前校验页头、转发操作类（`forwardAction`）、宿主 Activity getter、入口配置读取及其直接调用者的完整方法签名和配置参数类型，并对直接调用者取消优化。签名或安装失败时沿用微信原生行为。适配签名和 APK 静态证据见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。

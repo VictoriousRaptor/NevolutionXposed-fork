@@ -341,6 +341,7 @@ final class NotificationMessages {
     static Notification completeReplyUi(Context context, Notification active, CharSequence reply) {
         Notification copy = active.clone();
         clearRemoteInput(copy.extras);
+        if (!TextUtils.isEmpty(reply) && hasQuickReplyChoices(active)) copy.extras.putBoolean(HIDE_SMART_REPLIES, true);
         // Echo belongs only to this visible card, never to the retired unread archive.
         // Use the submitted text, since SystemUI's input history can be missing or stale.
         if (!TextUtils.isEmpty(reply) && "android.app.Notification$MessagingStyle".equals(
@@ -363,6 +364,17 @@ final class NotificationMessages {
         extras.remove(REMOTE_INPUT_HISTORY_ITEMS);
         extras.putBoolean(REMOTE_INPUT_SPINNER, false);
         extras.putBoolean(HIDE_SMART_REPLIES, false);
+    }
+
+    private static boolean hasQuickReplyChoices(Notification notification) {
+        if (notification.actions != null) for (Notification.Action action : notification.actions) {
+            android.app.RemoteInput[] inputs = action == null || action.actionIntent == null ? null : action.getRemoteInputs();
+            if (inputs != null) for (android.app.RemoteInput input : inputs) {
+                CharSequence[] choices = input != null && input.getAllowFreeFormInput() ? input.getChoices() : null;
+                if (choices != null && choices.length > 0) return true;
+            }
+        }
+        return false;
     }
 
     private static boolean samePerson(Person a, Person b) {

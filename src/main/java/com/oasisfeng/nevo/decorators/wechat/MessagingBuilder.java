@@ -25,6 +25,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -42,6 +43,7 @@ import static android.app.PendingIntent.FLAG_MUTABLE;
 import static android.app.PendingIntent.FLAG_UPDATE_CURRENT;
 import static android.os.Build.VERSION.SDK_INT;
 import static android.os.Build.VERSION_CODES.P;
+import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.S;
 
 import com.oasisfeng.nevo.xposed.BuildConfig;
@@ -79,45 +81,60 @@ class MessagingBuilder {
 	/** Reply availability never decides whether the conversation transcript can be rebuilt. */
 	@Nullable MessagingStyle buildConversation(final Conversation conversation, final int id,
 			final Notification n, final List<Notification> archive, @Nullable final CarExtender.UnreadConversation car) {
-		configureReplyAction(conversation, id, n, car);
+		final boolean chat = NotificationMessages.isChat(n.tickerText);
+		if (chat && car != null) {
+			if (n.when <= 0 && car.getLatestTimestamp() > 0) n.when = car.getLatestTimestamp();
+			final PendingIntent nativeReply = car.getReplyPendingIntent();
+			if (nativeReply != null && conversation.key == null) resolveNativeReplyTalker(conversation, nativeReply);
+		}
+		final List<Message> messages = NotificationMessages.rebuild(conversation, n, archive);
+		if (chat) configureReplyAction(conversation, id, n, car,
+				messages.isEmpty() ? null : messages.get(messages.size() - 1));
 		final MessagingStyle messaging = new MessagingStyle(selfUser());
-		for (Message message : NotificationMessages.rebuild(conversation, n, archive))
-			messaging.addMessage(message);
+		for (Message message : messages) messaging.addMessage(message);
 		return messaging;
 	}
 
-	private void configureReplyAction(final Conversation conversation, final int id, final Notification n,
-			@Nullable final CarExtender.UnreadConversation car) {
-		if (!NotificationMessages.isChat(n.tickerText)) return;
-		if (car != null && n.when <= 0 && car.getLatestTimestamp() > 0) n.when = car.getLatestTimestamp();
-		final PendingIntent nativeReply = car == null ? null : car.getReplyPendingIntent();
-		if (nativeReply != null && conversation.key == null) {
-			try {
-				nativeReply.send(mContext, 0, null, (p, intent, r, d, b) -> {
-					final String key = intent.getStringExtra(KEY_USERNAME);
-					if (key != null) {
-						conversation.onTalkerResolved.accept(key);
-					}
-				}, null);
-			} catch (final PendingIntent.CanceledException e) {
-				Log.e(TAG, "Error parsing reply intent.", e);
-			}
+	private void resolveNativeReplyTalker(final Conversation conversation, final PendingIntent nativeReply) {
+		try {
+			nativeReply.send(mContext, 0, null, (p, intent, r, d, b) -> {
+				final String key = intent.getStringExtra(KEY_USERNAME);
+				if (key != null) conversation.onTalkerResolved.accept(key);
+			}, null);
+		} catch (final PendingIntent.CanceledException e) {
+			Log.e(TAG, "Error parsing reply intent.", e);
 		}
+	}
 
+	private void configureReplyAction(final Conversation conversation, final int id, final Notification n,
+			@Nullable final CarExtender.UnreadConversation car, @Nullable final Message latest) {
+		final PendingIntent nativeReply = car == null ? null : car.getReplyPendingIntent();
 		final Action reply;
 		if (nativeReply != null) {
-			reply = buildNativeReplyAction(id, nativeReply, car.getRemoteInput());
-			if (car.getRemoteInput() == null)
+			final RemoteInput source = car.getRemoteInput();
+			reply = buildNativeReplyAction(id, nativeReply, source, quickReplyChoices(latest));
+			if (source == null)
 				logReply("action_native_fallback", "notificationId=" + id + " resultKey=" + DEFAULT_AUTO_REPLY_RESULT_KEY);
+		} else if (n.extras.getBoolean(NotificationMessages.STORED)) {
+			// Recompute suggestions when a normalized snapshot is rebuilt, e.g. after a recall.
+			final Action stored = findReplyAction(n.actions);
+			final RemoteInput input = findFreeFormRemoteInput(stored);
+			if (input == null) return;
+			final CharSequence[] choices = quickReplyChoices(latest);
+			if (Arrays.equals(input.getChoices(), choices)) return;
+			reply = buildReplyAction(stored.actionIntent, input.getResultKey(), input.getExtras(), choices);
 		} else {
-			// A normalized snapshot already carries our proxy or its verified synthetic action.
-			if (n.extras.getBoolean(NotificationMessages.STORED)) return;
-			final Action fromActions = replyFromActions(id, n.actions);
-			reply = fromActions != null ? fromActions : buildSyntheticReplyAction(conversation, id, n, isSyntheticReplyAvailable());
+			final Action fromActions = replyFromActions(id, n.actions, latest);
+			reply = fromActions != null ? fromActions
+					: buildSyntheticReplyAction(conversation, id, n, isSyntheticReplyAvailable(), latest);
 		}
 		if (reply != null) replaceReplyAction(n, reply);
 		logReply("reply_action", "notificationId=" + id + " ready=" + (reply != null)
 				+ " nativeReply=" + (nativeReply != null));
+	}
+
+	@Nullable private CharSequence[] quickReplyChoices(@Nullable final Message latest) {
+		return mQuickReplyEnabled && SDK_INT >= P && latest != null ? QuickReply.choices(latest) : null;
 	}
 
 	/** @return appropriate PendingIntent flags, including FLAG_MUTABLE on Android 12+ for RemoteInput. */
@@ -134,34 +151,48 @@ class MessagingBuilder {
 		return null;
 	}
 
-	@Nullable private Action replyFromActions(final int id, final Action[] actions) {
-		if (actions != null) for (final Action action : actions) {
-			final RemoteInput replyRemoteInput = findFreeFormRemoteInput(action);
-			if (replyRemoteInput != null) {
-				if (BuildConfig.DEBUG) Log.d(TAG, "Found reply action via notification actions fallback");
-				return buildNativeReplyAction(id, action.actionIntent, replyRemoteInput);
-			}
+	@Nullable private static Action findReplyAction(@Nullable final Action[] actions) {
+		if (actions != null) for (final Action action : actions)
+			if (findFreeFormRemoteInput(action) != null) return action;
+		return null;
+	}
+
+	@Nullable private Action replyFromActions(final int id, final Action[] actions, @Nullable final Message latest) {
+		final Action action = findReplyAction(actions);
+		if (action != null) {
+			if (BuildConfig.DEBUG) Log.d(TAG, "Found reply action via notification actions fallback");
+			return buildNativeReplyAction(id, action.actionIntent, findFreeFormRemoteInput(action), quickReplyChoices(latest));
 		}
 		if (BuildConfig.DEBUG) Log.d(TAG, "No reply action found in notification actions");
 		return null;
 	}
 
 	/** Keep the native target even when CarExtender omits its RemoteInput descriptor. */
-	private Action buildNativeReplyAction(int id, PendingIntent target, @Nullable RemoteInput source) {
-		RemoteInput.Builder input = new RemoteInput.Builder(source == null ? DEFAULT_AUTO_REPLY_RESULT_KEY : source.getResultKey())
-				.setAllowFreeFormInput(true).setLabel(REPLY_LABEL);
-		if (source != null) input.addExtras(source.getExtras());
-		RemoteInput replyInput = input.build();
-		Action.Builder action = new Action.Builder(null, REPLY_LABEL, proxyDirectReply(id, target, replyInput))
-				.addRemoteInput(replyInput).setAllowGeneratedReplies(true);
+	private Action buildNativeReplyAction(int id, PendingIntent target, @Nullable RemoteInput source,
+			@Nullable CharSequence[] choices) {
+		final String resultKey = source == null ? DEFAULT_AUTO_REPLY_RESULT_KEY : source.getResultKey();
+		return buildReplyAction(proxyDirectReply(id, target, resultKey), resultKey,
+				source == null ? null : source.getExtras(), choices);
+	}
+
+	private static Action buildReplyAction(PendingIntent target, String resultKey,
+			@Nullable Bundle extras, @Nullable CharSequence[] choices) {
+		RemoteInput.Builder input = new RemoteInput.Builder(resultKey).setAllowFreeFormInput(true).setLabel(REPLY_LABEL);
+		if (extras != null) input.addExtras(extras);
+		if (choices != null) {
+			input.setChoices(choices);
+			if (SDK_INT >= Q) input.setEditChoicesBeforeSending(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED);
+		}
+		Action.Builder action = new Action.Builder(null, REPLY_LABEL, target).addRemoteInput(input.build())
+				.setAllowGeneratedReplies(true);
 		if (SDK_INT >= P) action.setSemanticAction(Action.SEMANTIC_ACTION_REPLY);
 		return action.build();
 	}
 
 	/** Proxy RemoteInput through the local submission and dispatch lifecycle. */
-	private PendingIntent proxyDirectReply(final int id, final PendingIntent on_reply, final RemoteInput remote_input) {
+	private PendingIntent proxyDirectReply(final int id, final PendingIntent on_reply, final String resultKey) {
 		final Intent proxy = new Intent(ACTION_REPLY)
-				.putExtra(EXTRA_REPLY_ACTION, on_reply).putExtra(EXTRA_RESULT_KEY, remote_input.getResultKey())
+				.putExtra(EXTRA_REPLY_ACTION, on_reply).putExtra(EXTRA_RESULT_KEY, resultKey)
 				.setData(Uri.fromParts(SCHEME_ID, Integer.toString(id), null));
 		return PendingIntent.getBroadcast(mContext, 0, proxy.setPackage(mContext.getPackageName()), pendingIntentFlags());
 	}
@@ -263,8 +294,13 @@ class MessagingBuilder {
 	}
 
 	MessagingBuilder(final Context context, final Controller controller) {
+		this(context, controller, true);
+	}
+
+	MessagingBuilder(final Context context, final Controller controller, final boolean quickReplyEnabled) {
 		mContext = context;
 		mController = controller;
+		mQuickReplyEnabled = quickReplyEnabled;
 		mUserSelf = new Person.Builder().setName("我").setIcon(sCachedSelfIcon).build();
 		loadSelfIconAsync(context);
 
@@ -381,6 +417,11 @@ class MessagingBuilder {
 
 	@Nullable Action buildSyntheticReplyAction(final Conversation conversation, final int id, final Notification n,
 			final boolean receiverVerified) {
+		return buildSyntheticReplyAction(conversation, id, n, receiverVerified, null);
+	}
+
+	@Nullable private Action buildSyntheticReplyAction(final Conversation conversation, final int id, final Notification n,
+			final boolean receiverVerified, @Nullable final Message latest) {
 		if (!canUseSyntheticReply(n.tickerText, n.contentIntent != null && !TextUtils.isEmpty(conversation.key),
 				receiverVerified)) {
 			logReply("action_synthetic_skipped", "notificationId=" + id + " reason=unverified_dispatch_target");
@@ -393,16 +434,8 @@ class MessagingBuilder {
 				.setData(Uri.fromParts(SCHEME_ID, Integer.toString(id), null))
 				.setPackage(mContext.getPackageName());
 		final PendingIntent replyPendingIntent = PendingIntent.getBroadcast(mContext, id, replyIntent, pendingIntentFlags());
-		final RemoteInput.Builder remoteInputBuilder = new RemoteInput.Builder("synthetic_reply_result_key")
-				.setAllowFreeFormInput(true);
-		remoteInputBuilder.setLabel(REPLY_LABEL);
-		final Action.Builder replyActionBuilder = new Action.Builder(null, REPLY_LABEL, replyPendingIntent)
-				.addRemoteInput(remoteInputBuilder.build())
-				.setAllowGeneratedReplies(true);
-		if (SDK_INT >= P) replyActionBuilder.setSemanticAction(Action.SEMANTIC_ACTION_REPLY);
-
 		logReply("action_synthetic", "notificationId=" + id);
-		return replyActionBuilder.build();
+		return buildReplyAction(replyPendingIntent, "synthetic_reply_result_key", null, quickReplyChoices(latest));
 	}
 
 	private static boolean isSyntheticReplyAvailable() {
@@ -482,6 +515,7 @@ class MessagingBuilder {
 	private final Context mContext;
 	private static final String REPLY_LABEL = "回复";
 	private final Controller mController;
+	private final boolean mQuickReplyEnabled;
 	private volatile Person mUserSelf;
 	private static final String TAG = WeChatDecorator.TAG;
 }
