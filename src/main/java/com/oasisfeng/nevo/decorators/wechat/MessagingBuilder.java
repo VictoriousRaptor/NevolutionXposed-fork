@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -88,8 +89,7 @@ class MessagingBuilder {
 			if (nativeReply != null && conversation.key == null) resolveNativeReplyTalker(conversation, nativeReply);
 		}
 		final List<Message> messages = NotificationMessages.rebuild(conversation, n, archive);
-		if (chat) configureReplyAction(conversation, id, n, car,
-				messages.isEmpty() ? null : messages.get(messages.size() - 1));
+		if (chat) configureReplyAction(conversation, id, n, car, messages);
 		final MessagingStyle messaging = new MessagingStyle(selfUser());
 		for (Message message : messages) messaging.addMessage(message);
 		return messaging;
@@ -107,12 +107,12 @@ class MessagingBuilder {
 	}
 
 	private void configureReplyAction(final Conversation conversation, final int id, final Notification n,
-			@Nullable final CarExtender.UnreadConversation car, @Nullable final Message latest) {
+			@Nullable final CarExtender.UnreadConversation car, final List<Message> messages) {
 		final PendingIntent nativeReply = car == null ? null : car.getReplyPendingIntent();
 		final Action reply;
 		if (nativeReply != null) {
 			final RemoteInput source = car.getRemoteInput();
-			reply = buildNativeReplyAction(id, nativeReply, source, quickReplyChoices(latest));
+			reply = buildNativeReplyAction(id, nativeReply, source, quickReplyChoices(conversation, messages));
 			if (source == null)
 				logReply("action_native_fallback", "notificationId=" + id + " resultKey=" + DEFAULT_AUTO_REPLY_RESULT_KEY);
 		} else if (n.extras.getBoolean(NotificationMessages.STORED)) {
@@ -120,21 +120,22 @@ class MessagingBuilder {
 			final Action stored = findReplyAction(n.actions);
 			final RemoteInput input = findFreeFormRemoteInput(stored);
 			if (input == null) return;
-			final CharSequence[] choices = quickReplyChoices(latest);
+			final CharSequence[] choices = quickReplyChoices(conversation, messages);
 			if (Arrays.equals(input.getChoices(), choices)) return;
 			reply = buildReplyAction(stored.actionIntent, input.getResultKey(), input.getExtras(), choices);
 		} else {
-			final Action fromActions = replyFromActions(id, n.actions, latest);
+			final Action fromActions = replyFromActions(conversation, id, n.actions, messages);
 			reply = fromActions != null ? fromActions
-					: buildSyntheticReplyAction(conversation, id, n, isSyntheticReplyAvailable(), latest);
+					: buildSyntheticReplyAction(conversation, id, n, isSyntheticReplyAvailable(), messages);
 		}
 		if (reply != null) replaceReplyAction(n, reply);
 		logReply("reply_action", "notificationId=" + id + " ready=" + (reply != null)
 				+ " nativeReply=" + (nativeReply != null));
 	}
 
-	@Nullable private CharSequence[] quickReplyChoices(@Nullable final Message latest) {
-		return mQuickReplyEnabled && SDK_INT >= P && latest != null ? QuickReply.choices(latest) : null;
+	@Nullable private CharSequence[] quickReplyChoices(final Conversation conversation, @Nullable final List<Message> messages) {
+		return mQuickReplyEnabled && SDK_INT >= P && messages != null && !messages.isEmpty()
+				? QuickReply.choices(messages, conversation.isGroupChat()) : null;
 	}
 
 	/** @return appropriate PendingIntent flags, including FLAG_MUTABLE on Android 12+ for RemoteInput. */
@@ -157,11 +158,13 @@ class MessagingBuilder {
 		return null;
 	}
 
-	@Nullable private Action replyFromActions(final int id, final Action[] actions, @Nullable final Message latest) {
+	@Nullable private Action replyFromActions(final Conversation conversation, final int id, final Action[] actions,
+			final List<Message> messages) {
 		final Action action = findReplyAction(actions);
 		if (action != null) {
 			if (BuildConfig.DEBUG) Log.d(TAG, "Found reply action via notification actions fallback");
-			return buildNativeReplyAction(id, action.actionIntent, findFreeFormRemoteInput(action), quickReplyChoices(latest));
+			return buildNativeReplyAction(id, action.actionIntent, findFreeFormRemoteInput(action),
+					quickReplyChoices(conversation, messages));
 		}
 		if (BuildConfig.DEBUG) Log.d(TAG, "No reply action found in notification actions");
 		return null;
@@ -417,11 +420,11 @@ class MessagingBuilder {
 
 	@Nullable Action buildSyntheticReplyAction(final Conversation conversation, final int id, final Notification n,
 			final boolean receiverVerified) {
-		return buildSyntheticReplyAction(conversation, id, n, receiverVerified, null);
+		return buildSyntheticReplyAction(conversation, id, n, receiverVerified, Collections.emptyList());
 	}
 
 	@Nullable private Action buildSyntheticReplyAction(final Conversation conversation, final int id, final Notification n,
-			final boolean receiverVerified, @Nullable final Message latest) {
+			final boolean receiverVerified, final List<Message> messages) {
 		if (!canUseSyntheticReply(n.tickerText, n.contentIntent != null && !TextUtils.isEmpty(conversation.key),
 				receiverVerified)) {
 			logReply("action_synthetic_skipped", "notificationId=" + id + " reason=unverified_dispatch_target");
@@ -435,7 +438,7 @@ class MessagingBuilder {
 				.setPackage(mContext.getPackageName());
 		final PendingIntent replyPendingIntent = PendingIntent.getBroadcast(mContext, id, replyIntent, pendingIntentFlags());
 		logReply("action_synthetic", "notificationId=" + id);
-		return buildReplyAction(replyPendingIntent, "synthetic_reply_result_key", null, quickReplyChoices(latest));
+		return buildReplyAction(replyPendingIntent, "synthetic_reply_result_key", null, quickReplyChoices(conversation, messages));
 	}
 
 	private static boolean isSyntheticReplyAvailable() {

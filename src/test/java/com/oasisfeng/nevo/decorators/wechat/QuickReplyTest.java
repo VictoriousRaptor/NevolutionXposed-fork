@@ -28,12 +28,27 @@ import static org.junit.Assert.assertTrue;
 public class QuickReplyTest {
     private static final CharSequence[] ORDINARY = {"好的", "收到"};
     private static final CharSequence[] CONFIRMATION = {"是的", "不是", "好的", "收到"};
+    private static final CharSequence[] CAPABILITY = {"可以", "不行", "稍等", "好的"};
+    private static final CharSequence[] PRESENCE = {"在的", "稍等一下", "现在不太方便"};
+    private static final CharSequence[] AVAILABILITY = {"有的", "没有", "我查一下"};
+    private static final CharSequence[] PREFERENCE = {"要的", "不用了", "都可以"};
+    private static final CharSequence[] COME_INTENT = {"来", "不来"};
+    private static final CharSequence[] GO_INTENT = {"去", "不去"};
+    private static final CharSequence[] WANT_INTENT = {"想", "不想"};
+    private static final CharSequence[] TRAVEL_PROGRESS = {"马上到", "在路上了", "刚出发", "稍等一下"};
+    private static final CharSequence[] TASK_PROGRESS = {"好了", "快好了", "马上发", "稍等一下"};
+    private static final CharSequence[] MEAL_CHECK = {"吃了", "还没吃", "正准备吃"};
+    private static final CharSequence[] THANKS_REPLY = {"不客气", "应该的", "好的"};
+    private static final CharSequence[] APOLOGY_REPLY = {"没事", "没关系", "好的"};
+    private static final CharSequence[] MORNING_GREETING = {"早安", "早上好"};
+    private static final CharSequence[] NIGHT_GREETING = {"晚安", "好梦"};
+    private static final CharSequence[] WAIT_ACK = {"好的，不急", "好的", "没事你先忙"};
 
     @Test public void recognizesConfirmationOnlyInTheLastSentence() {
-        for (String text : List.of("这是最终版吗", "你看这是不是最终版？", "能不能今天发", "我改完了。这是最终版吗？")) {
+        for (String text : List.of("这是最终版吗", "你看这是不是最终版？", "我改完了。这是最终版吗？")) {
             assertArrayEquals(text, CONFIRMATION, QuickReply.choices(message(text)));
         }
-        for (String text : List.of("你知道几点到吗？", "喝茶还是喝咖啡？", "你到了？",
+        for (String text : List.of("你知道几点到吗？", "你到了？",
                 "这是最终版吗？我再看下。", "我不知道是不是最终版", "[图片]", "[动画表情]", "", "？？？")) {
             assertArrayEquals(text, ORDINARY, QuickReply.choices(message(text)));
         }
@@ -109,8 +124,145 @@ public class QuickReplyTest {
         }
     }
 
+    @Test public void extractsAlternativeChoicesAndRejectsAdverbialHaishi() {
+        assertArrayEquals(new CharSequence[]{"喝茶", "喝咖啡", "都可以"},
+                QuickReply.choices(message("喝茶还是喝咖啡？")));
+        assertArrayEquals(new CharSequence[]{"周六", "周日", "都可以"},
+                QuickReply.choices(message("周六还是周日方便")));
+        assertArrayEquals(new CharSequence[]{"吃面条", "吃米饭", "都可以"},
+                QuickReply.choices(message("你中午想吃面条还是吃米饭？")));
+        assertArrayEquals(new CharSequence[]{"去", "不去", "都可以"},
+                QuickReply.choices(message("去还是不去？")));
+        assertArrayEquals(new CharSequence[]{"来", "不来", "都可以"},
+                QuickReply.choices(message("明天来还是不来？")));
+        assertArrayEquals(new CharSequence[]{"去公园", "去博物馆", "都可以"},
+                QuickReply.choices(message("明天去公园还是去博物馆？")));
+        assertArrayEquals(new CharSequence[]{"今天", "明天", "都可以"},
+                QuickReply.choices(message("今天还是明天？")));
+        assertArrayEquals(new CharSequence[]{"算术", "语文", "都可以"},
+                QuickReply.choices(message("算术还是语文？")));
+        assertArrayEquals(new CharSequence[]{"喝茶", "喝咖啡", "都可以"},
+                QuickReply.choices(message("请问你想喝茶还是喝咖啡？")));
+
+        for (String text : List.of("我还是算了吧", "今天还是算了吧", "还是原来的好", "你还是别去了",
+                "我还是比较喜欢第一个", "喝茶还是咖啡还是果汁？", "我不知道去还是不去")) {
+            assertArrayEquals(text, ORDINARY, QuickReply.choices(message(text)));
+        }
+    }
+
+    @Test public void categorizesStructuredQuestionsWithoutFalsePositives() {
+        for (String text : List.of("能不能今天发", "明天方便吗？", "这样行不行")) {
+            assertArrayEquals(text, CAPABILITY, QuickReply.choices(message(text)));
+        }
+        for (String text : List.of("在吗？", "现在有空吗")) {
+            assertArrayEquals(text, PRESENCE, QuickReply.choices(message(text)));
+        }
+        assertArrayEquals(AVAILABILITY, QuickReply.choices(message("你那边有没有备份？")));
+        assertArrayEquals(PREFERENCE, QuickReply.choices(message("要不要一起去")));
+        assertArrayEquals(GO_INTENT, QuickReply.choices(message("去不去？")));
+        for (String text : List.of("我不知道能不能今天发", "我不确定有没有备份")) {
+            assertArrayEquals(text, ORDINARY, QuickReply.choices(message(text)));
+        }
+    }
+
+    @Test public void distinguishesComeGoWantIntentAndTrailingParticlesWithoutFalsePositives() {
+        for (String text : List.of(
+                "明天来不来", "明天来不来？", "明天来不来呀", "明天来不来啊", "明天来不来呢",
+                "明天来不来吃饭", "你明天来不来公司啊", "对了，明天来不来吃饭", "明天聚餐来不来",
+                "明天来吗", "明天来吗？", "今晚还来吗", "你明天会来吗", "来吗")) {
+            assertArrayEquals(text, COME_INTENT, QuickReply.choices(message(text)));
+        }
+        for (String text : List.of(
+                "明天去不去", "去不去？", "周末去不去爬山", "明天去不去呀", "晚上一起去吗？", "你明天去吗")) {
+            assertArrayEquals(text, GO_INTENT, QuickReply.choices(message(text)));
+        }
+        for (String text : List.of("想不想去看电影", "今晚想不想吃火锅", "你想不想啊")) {
+            assertArrayEquals(text, WANT_INTENT, QuickReply.choices(message(text)));
+        }
+        for (String text : List.of("中午要不要点外卖", "要不要啊")) {
+            assertArrayEquals(text, PREFERENCE, QuickReply.choices(message(text)));
+        }
+        assertArrayEquals(PRESENCE, QuickReply.choices(message("在吗呀")));
+        assertArrayEquals(PRESENCE, QuickReply.choices(message("忙不忙呢")));
+        assertArrayEquals(CAPABILITY, QuickReply.choices(message("行不行呀")));
+        assertArrayEquals(AVAILABILITY, QuickReply.choices(message("有没有啊")));
+
+        for (String text : List.of(
+                "我不知道明天来不来", "我不知道明天来不来吃饭",
+                "你问他明天来不来吃饭", "你问他，明天来不来吃饭",
+                "不管明天来不来都告诉我", "明天来不来都行", "来不来都行", "明天来不来再说")) {
+            assertArrayEquals(text, ORDINARY, QuickReply.choices(message(text)));
+        }
+        for (String text : List.of(
+                "你看出来吗", "这事办得下来吗", "划得来吗", "文件发过去吗",
+                "他明天来吗", "今天不来吗", "你知道他明天来吗？")) {
+            assertArrayEquals(text, CONFIRMATION, QuickReply.choices(message(text)));
+        }
+    }
+
+    @Test public void recognizesProgressMealAndSocialPhrases() {
+        for (String text : List.of("到了吗", "到哪了？", "还要多久？")) {
+            assertArrayEquals(text, TRAVEL_PROGRESS, QuickReply.choices(message(text)));
+        }
+        assertArrayEquals(ORDINARY, QuickReply.choices(message("你知道几点到吗？")));
+
+        for (String text : List.of("好了没", "改好了吗？")) {
+            assertArrayEquals(text, TASK_PROGRESS, QuickReply.choices(message(text)));
+        }
+        for (String text : List.of("吃饭了吗？", "吃了吗")) {
+            assertArrayEquals(text, MEAL_CHECK, QuickReply.choices(message(text)));
+        }
+        assertArrayEquals(THANKS_REPLY, QuickReply.choices(message("谢谢啦")));
+        assertArrayEquals(THANKS_REPLY, QuickReply.choices(message("辛苦了")));
+        assertArrayEquals(APOLOGY_REPLY, QuickReply.choices(message("不好意思")));
+        assertArrayEquals(APOLOGY_REPLY, QuickReply.choices(message("真抱歉")));
+        assertArrayEquals(MORNING_GREETING, QuickReply.choices(message("早安")));
+        assertArrayEquals(NIGHT_GREETING, QuickReply.choices(message("晚安啦")));
+        assertArrayEquals(WAIT_ACK, QuickReply.choices(message("稍等一下")));
+        assertArrayEquals(ORDINARY, QuickReply.choices(message("你觉得谢谢能解决什么？")));
+    }
+
+    @Test public void mergesSplitMessagesOnlyWithinSameSenderAndWindow() {
+        Person alice = new Person.Builder().setKey("alice").setName("Alice").build();
+        Person bob = new Person.Builder().setKey("bob").setName("Bob").build();
+
+        assertArrayEquals(new CharSequence[]{"喝茶", "喝咖啡", "都可以"}, QuickReply.choices(List.of(
+                message("喝茶", 10_000L, alice),
+                message("还是喝咖啡？", 20_000L, alice)
+        ), false));
+
+        assertArrayEquals(CONFIRMATION, QuickReply.choices(List.of(
+                message("你看这是不是最终版", 10_000L, alice),
+                message("？", 15_000L, alice)
+        ), false));
+
+        assertArrayEquals(new CharSequence[]{"喝茶", "喝咖啡", "都可以"}, QuickReply.choices(List.of(
+                message("喝茶", 10_000L, alice),
+                message("还是喝咖啡？", 20_000L, alice)
+        ), true));
+
+        assertArrayEquals(ORDINARY, QuickReply.choices(List.of(
+                message("喝茶", 10_000L, alice),
+                message("还是喝咖啡？", 20_000L, bob)
+        ), true));
+
+        assertArrayEquals(ORDINARY, QuickReply.choices(List.of(
+                message("喝茶", 10_000L, alice),
+                message("还是喝咖啡？", 200_000L, alice)
+        ), false));
+
+        assertArrayEquals(ORDINARY, QuickReply.choices(List.of(
+                message("这是最终版吗？", 10_000L, alice),
+                message("[图片]", 15_000L, alice)
+        ), false));
+    }
+
     private static MessagingStyle.Message message(String text) {
-        return new MessagingStyle.Message(text, 1, new Person.Builder().setName("Synthetic peer").build());
+        return message(text, 1, new Person.Builder().setName("Synthetic peer").build());
+    }
+
+    private static MessagingStyle.Message message(String text, long timestamp, Person sender) {
+        return new MessagingStyle.Message(text, timestamp, sender);
     }
 
     private static ConversationManager.Conversation conversation() {
