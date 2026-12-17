@@ -2,6 +2,9 @@ package com.oasisfeng.nevo.xposed.compat;
 
 import android.util.Log;
 import android.content.pm.ApplicationInfo;
+import android.os.ParcelFileDescriptor;
+
+import androidx.annotation.Nullable;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
@@ -36,6 +39,17 @@ public final class XposedBridge {
 
 	public static void rethrowFrameworkError(Throwable failure) {
 		if (failure instanceof XposedFrameworkError) throw (XposedFrameworkError) failure;
+	}
+
+	@Nullable public static ParcelFileDescriptor openRemoteFileOrNull(String name) {
+		XposedModule current = module;
+		if (current == null) return null;
+		try {
+			return current.openRemoteFile(name);
+		} catch (Throwable failure) {
+			rethrowFrameworkError(failure);
+			return null;
+		}
 	}
 
 	public static XposedInterface.HookHandle hook(XposedInterface xposed, Executable target,

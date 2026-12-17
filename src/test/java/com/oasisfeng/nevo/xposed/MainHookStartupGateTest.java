@@ -28,6 +28,7 @@ public class MainHookStartupGateTest {
         assertFalse(flags.preserveEmoji());
         assertFalse(flags.clawBot());
         assertFalse(flags.keyboard());
+        assertFalse(flags.quickReplySemantic());
         assertTrue(flags.anyWeChatHook());
     }
 
@@ -38,6 +39,7 @@ public class MainHookStartupGateTest {
         values.put(RemotePreferenceStore.KEY_PRESERVE_EMOJI, true);
         values.put(RemotePreferenceStore.KEY_CLAWBOT_FORWARD, false);
         values.put(RemotePreferenceStore.KEY_PHYSICAL_KEYBOARD_ENTER_IME, false);
+        values.put(RemotePreferenceStore.KEY_QUICK_REPLY_SEMANTIC, true);
 
         RemotePreferenceStore.StartupFlags flags = RemotePreferenceStore.readStartupFlags(new MapPreferences(values));
         assertFalse(flags.notification());
@@ -45,6 +47,7 @@ public class MainHookStartupGateTest {
         assertFalse(flags.preserveEmoji());
         assertFalse(flags.clawBot());
         assertFalse(flags.keyboard());
+        assertFalse(flags.quickReplySemantic());
         assertFalse(flags.anyWeChatHook());
     }
 
@@ -70,6 +73,8 @@ public class MainHookStartupGateTest {
         values.put(RemotePreferenceStore.KEY_PRESERVE_EMOJI, true);
         values.put(RemotePreferenceStore.KEY_CLAWBOT_FORWARD, true);
         values.put(RemotePreferenceStore.KEY_PHYSICAL_KEYBOARD_ENTER_IME, true);
+        values.put(RemotePreferenceStore.KEY_QUICK_REPLY, true);
+        values.put(RemotePreferenceStore.KEY_QUICK_REPLY_SEMANTIC, true);
 
         RemotePreferenceStore.StartupFlags flags = RemotePreferenceStore.readStartupFlags(new MapPreferences(values));
         assertTrue(flags.notification());
@@ -77,7 +82,15 @@ public class MainHookStartupGateTest {
         assertTrue(flags.preserveEmoji());
         assertTrue(flags.clawBot());
         assertTrue(flags.keyboard());
+        assertTrue(flags.quickReplySemantic());
         assertTrue(flags.anyWeChatHook());
+    }
+
+    @Test public void semanticQuickRepliesRequireTheParentQuickReplySetting() {
+        Map<String, Boolean> values = Map.of(RemotePreferenceStore.KEY_ENABLED, true,
+                RemotePreferenceStore.KEY_QUICK_REPLY, false, RemotePreferenceStore.KEY_QUICK_REPLY_SEMANTIC, true,
+                RemotePreferenceStore.KEY_QUICK_REPLY_SEMANTIC_DIRECT_SEND, true);
+        assertFalse(RemotePreferenceStore.readStartupFlags(new MapPreferences(values)).quickReplySemantic());
     }
 
     @Test public void installersSkipWithoutTouchingDependenciesWhenDisabledOrNull() {

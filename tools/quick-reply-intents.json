@@ -1,0 +1,171 @@
+{
+  "marginThreshold": 0.06,
+  "defaultThresholdPrivate": 0.38,
+  "defaultThresholdGroup": 0.43,
+  "extraVocab": [
+    "这会儿", "待会儿", "一会儿", "碰头", "碰面", "搭把手", "对不住", "劳烦",
+    "在路上", "忙完", "改完", "发我", "没呀", "门卡", "关灯", "关窗",
+    "把关", "过意不去", "刷梗", "表情包", "ppt", "pdf", "ok", "doc", "bug"
+  ],
+  "intents": [
+    {
+      "id": "TRAVEL_PROGRESS",
+      "isSink": false,
+      "requiresQuestion": true,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": ["马上到", "在路上了", "刚出发", "稍等一下"],
+      "anchors": [
+        "你到哪了", "快到了吗", "还要多久能到", "已经出发了吗", "现在在路上吗",
+        "地铁还要几站", "离这边还有多远", "坐上车了吗", "到门口了吗", "还有几分钟到"
+      ]
+    },
+    {
+      "id": "TASK_PROGRESS",
+      "isSink": false,
+      "requiresQuestion": true,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": ["好了", "快好了", "马上发", "稍等一下"],
+      "anchors": [
+        "弄好了吗", "改完发我一下", "进度怎么样", "文件发了吗", "大概什么时候好",
+        "文档改到哪一步了", "表格整理好了没", "PPT做到第几页了", "这个处理得怎么样了", "传完了多少"
+      ]
+    },
+    {
+      "id": "MEAL_CHECK",
+      "isSink": false,
+      "requiresQuestion": true,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": ["吃了", "还没吃", "正准备吃"],
+      "anchors": [
+        "吃过饭了吗", "晚饭吃了吗", "午饭吃过了没", "早饭吃了吗", "准备吃什么",
+        "一起吃饭吗", "肚子饿不饿", "今天吃东西了吗", "吃饭了没呀", "外卖到了没"
+      ]
+    },
+    {
+      "id": "PRESENCE_FREE",
+      "isSink": false,
+      "requiresQuestion": true,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": ["在的", "稍等一下", "现在不太方便"],
+      "anchors": [
+        "现在有空吗", "方便接个电话吗", "忙完没", "待会有时间聊吗", "能聊两句吗",
+        "抽得出几分钟时间吗", "现在方便说话吗", "手里活忙完了吗", "能语音聊一下吗", "在看消息吗"
+      ]
+    },
+    {
+      "id": "CONFIRM_REQUEST",
+      "isSink": false,
+      "requiresQuestion": false,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": ["好的", "没问题", "我马上看"],
+      "anchors": [
+        "帮我看一下这个", "麻烦确认一下", "你看这样行吗", "这样改可以吗", "帮我把把关",
+        "你觉得这个合适吗", "选这个方案妥当吗", "帮我核对一下排版", "这个配色看着行不", "这个标题可以吗"
+      ]
+    },
+    {
+      "id": "MEET_SOON",
+      "isSink": false,
+      "requiresQuestion": false,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": ["好的，马上下来", "一会儿见", "马上到"],
+      "anchors": [
+        "待会儿见", "一会儿楼下见", "门口等你", "我已经在门口了", "等下大厅碰头",
+        "过会儿电梯口汇合", "一会儿出口碰面", "晚点一起聚一下", "散会门口见面", "稍后前台集合"
+      ]
+    },
+    {
+      "id": "REMINDER_NOTIFY",
+      "isSink": false,
+      "requiresQuestion": false,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": ["好的，记住了", "收到，谢谢提醒"],
+      "anchors": [
+        "记得带东西", "别忘了开会", "一会儿要打卡", "晚上记得吃药", "出门记得带伞",
+        "离开记得关灯关窗", "睡前记得充电", "别忘了带门卡钥匙", "走之前把东西收好", "明早别睡过头"
+      ]
+    },
+    {
+      "id": "CARE_GREETING",
+      "isSink": false,
+      "requiresQuestion": false,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": ["好的，谢谢", "会的", "收到"],
+      "anchors": [
+        "路上注意安全", "到家说一声", "天冷多穿点", "早点休息别熬夜", "降温了多加件衣服",
+        "身体好点了吗", "昨晚睡得好吗", "最近累不累休息好没", "嗓子好点了吗", "最近还好吗顺不顺利"
+      ]
+    },
+    {
+      "id": "THANKS_SOCIAL",
+      "isSink": false,
+      "requiresQuestion": false,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": ["不客气", "应该的", "小事"],
+      "anchors": [
+        "太感谢你了", "多亏有你帮忙", "帮了大忙", "辛苦啦", "谢谢你帮我省了好多事",
+        "多亏你搭把手", "麻烦你跑一趟了", "真是太谢谢了", "有你帮忙太好了", "辛苦你费心了"
+      ]
+    },
+    {
+      "id": "APOLOGY_SOCIAL",
+      "isSink": false,
+      "requiresQuestion": false,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": ["没事", "没关系", "不急"],
+      "anchors": [
+        "真不好意思耽误你了", "实在抱歉久等了", "刚看到消息抱歉", "是我疏忽弄错了", "真过意不去",
+        "对不住给你添麻烦了", "刚才漏回了怪我", "不好意思让你白跑一趟", "抱歉弄反了", "刚语气不好抱歉"
+      ]
+    },
+    {
+      "id": "ORDINARY_SINK_DONE",
+      "isSink": true,
+      "requiresQuestion": false,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": [],
+      "anchors": [
+        "我已经到了", "我已经吃过了", "我刚刚发完了", "我这边已经搞定了", "文件我放到共享盘了",
+        "东西都收拾好了", "资料我传上去了", "已经到公司了", "我刚发完邮件", "这边已经弄妥了"
+      ]
+    },
+    {
+      "id": "ORDINARY_SINK_NEG",
+      "isSink": true,
+      "requiresQuestion": false,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": [],
+      "anchors": [
+        "不用发了", "今天不用来了", "先别管了", "算了不用麻烦了", "不用急",
+        "这份表暂时不改了", "这次取消了", "不必再确认了", "别校对了", "先搁着回头再说"
+      ]
+    },
+    {
+      "id": "ORDINARY_SINK_CHAT",
+      "isSink": true,
+      "requiresQuestion": false,
+      "thresholdPrivate": 0.38,
+      "thresholdGroup": 0.43,
+      "replies": [],
+      "anchors": [
+        "今天天气真不错", "哈哈哈太好笑了", "我先睡了", "明天再说吧", "刚下班回家",
+        "群里可真热闹大家都在刷梗", "这笑话真逗表情包接龙", "今天的云像大馒头",
+        "这也能叫改好了难不成能过审", "都拖这么久了才改一个字真棒",
+        "今天去超市买了水果和零食", "刚看完一部电影觉得还不错",
+        "这首歌挺好听循环听了半天", "手机快没电了先充一会儿", "周末打算去公园随便逛逛"
+      ]
+    }
+  ]
+}

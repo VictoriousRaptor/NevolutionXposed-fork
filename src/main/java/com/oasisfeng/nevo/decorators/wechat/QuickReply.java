@@ -3,6 +3,7 @@ package com.oasisfeng.nevo.decorators.wechat;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat.MessagingStyle.Message;
@@ -149,41 +150,96 @@ final class QuickReply {
             "稍等", "稍等一下", "等一下", "等我一下", "一会回你", "一会儿回你", "我先忙一下", "先忙一下"
     };
 
+    enum Source { RULE, SEMANTIC, ORDINARY }
+
+    record Result(CharSequence[] choices, Source source) {}
+
+    interface SemanticMatcher {
+        @Nullable CharSequence[] match(String sentence, boolean groupChat);
+    }
+
+    private static final Result ORDINARY_RESULT = new Result(ORDINARY, Source.ORDINARY);
+
+    // Mirrors pre_gate in tools/build_quick_reply_semantic.py.
+    private static final String SEMANTIC_WHITESPACE = "[" + QuickReplySemanticModel.PYTHON_WHITESPACE + "]";
+    private static final Pattern SEMANTIC_URL = Pattern.compile(
+            "https?://|www\\.|[a-z0-9-]+\\.invalid(?![a-z0-9_])", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SEMANTIC_CODE = Pattern.compile(
+            "[{}<>=`]|&&|\\|\\||(?:^|" + SEMANTIC_WHITESPACE + ")(?:echo|return|import)" + SEMANTIC_WHITESPACE);
+    private static final Pattern SEMANTIC_SENSITIVE = Pattern.compile(
+            "\\p{Nd}{6,}|验证码|校验码|(?:订单|运单|流水|票据|工单)(?:号|编号)"
+                    + "|转[账帐]|汇款|[收付打退]款|押金|贷款|借款|借钱|还钱|担保|代扣|银行卡|红包"
+                    + "|合同|签[字署]|[0-9零〇一二两三四五六七八九十百千万亿]+(?:元|块钱?|角钱|分[钱币])");
+    private static final Pattern SEMANTIC_INDIRECT = Pattern.compile(
+            "听说|有人问|他们问|老板问|同事说|群公告|转述|那边说|他说|她说|让我问|大家都在");
+    private static final Pattern SEMANTIC_HIGH_RISK = Pattern.compile(
+            "^(?:(?:今天|今儿|明天|今晚|这次|这回|现在|暂时|这边|刚才|刚|目前)[，,"
+                    + QuickReplySemanticModel.PYTHON_WHITESPACE + "]*)?"
+                    + "(?:已经|我已经|我刚|我这边已经|我发完|我到[了家]|我吃过|我把"
+                    + "|不用|不必|不需要|无需|先别|那就别|别再|别管|别发|算了|算啦|取消)"
+                    + "|^我[^\\n]{0,4}(?:已经|刚|才|把|传完|发完|吃过|到了)");
+
     static CharSequence[] choices(Message latest) {
         if (latest == null) return ORDINARY;
         return choices(Collections.singletonList(latest), false);
     }
 
     @Nullable static CharSequence[] choices(@Nullable List<Message> messages, boolean groupChat) {
+        Result result = evaluate(messages, groupChat, null);
+        return result == null ? null : result.choices();
+    }
+
+    @Nullable static Result evaluate(@Nullable List<Message> messages, boolean groupChat,
+                                     @Nullable SemanticMatcher semanticMatcher) {
         if (messages == null || messages.isEmpty()) return null;
         Message latest = messages.get(messages.size() - 1);
         if (latest == null) return null;
         String latestText = plainText(latest);
-        if (latestText == null) return ORDINARY;
+        if (latestText == null) return ORDINARY_RESULT;
 
         String contextText = resolveContextText(messages, latest, latestText, groupChat);
         int end = contextText.length();
         while (end > 0 && SENTENCE_BREAKS.indexOf(contextText.charAt(end - 1)) >= 0) end--;
-        if (end == 0) return ORDINARY;
+        if (end == 0) return ORDINARY_RESULT;
         int start = end;
         while (start > 0 && SENTENCE_BREAKS.indexOf(contextText.charAt(start - 1)) < 0) start--;
         String sentence = contextText.substring(start, end).trim();
-        if (sentence.isEmpty()) return ORDINARY;
+        if (sentence.isEmpty()) return ORDINARY_RESULT;
         boolean hasQuestionMark = contextText.indexOf('？', end) >= 0 || contextText.indexOf('?', end) >= 0;
 
         CharSequence[] alt = matchAlternativeChoices(sentence, hasQuestionMark);
-        if (alt != null) return alt;
+        if (alt != null) return new Result(alt, Source.RULE);
 
         CharSequence[] status = matchStatusQuestion(sentence, hasQuestionMark);
-        if (status != null) return status;
+        if (status != null) return new Result(status, Source.RULE);
 
         CharSequence[] structured = matchStructuredQuestion(sentence, hasQuestionMark);
-        if (structured != null) return structured;
+        if (structured != null) return new Result(structured, Source.RULE);
 
         CharSequence[] social = matchSocialPhrase(sentence, hasQuestionMark);
-        if (social != null) return social;
+        if (social != null) return new Result(social, Source.RULE);
 
-        return ORDINARY;
+        if (semanticMatcher != null) {
+            String candidate = hasQuestionMark ? sentence + "？" : sentence;
+            // Sentence extraction can split a URL or leave an indirect-speech marker in a prior clause.
+            if (passesSemanticPreGate(candidate) && (start == 0 || !containsSemanticTrap(contextText))) {
+                CharSequence[] matched = semanticMatcher.match(candidate, groupChat);
+                if (matched != null && matched.length > 0) return new Result(matched, Source.SEMANTIC);
+            }
+        }
+        return ORDINARY_RESULT;
+    }
+
+    static boolean passesSemanticPreGate(String candidate) {
+        String text = candidate.trim();
+        return text.length() >= 2 && text.length() <= 36 && !text.codePoints().allMatch(Character::isDigit)
+                && !containsSemanticTrap(text)
+                && (QuickReplySemanticModel.hasQuestionSignal(text) || !SEMANTIC_HIGH_RISK.matcher(text).find());
+    }
+
+    private static boolean containsSemanticTrap(String text) {
+        return SEMANTIC_URL.matcher(text).find() || SEMANTIC_CODE.matcher(text).find()
+                || SEMANTIC_SENSITIVE.matcher(text).find() || SEMANTIC_INDIRECT.matcher(text).find();
     }
 
     @Nullable private static String plainText(@Nullable Message message) {

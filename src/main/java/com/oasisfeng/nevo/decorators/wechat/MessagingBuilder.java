@@ -112,7 +112,7 @@ class MessagingBuilder {
 		final Action reply;
 		if (nativeReply != null) {
 			final RemoteInput source = car.getRemoteInput();
-			reply = buildNativeReplyAction(id, nativeReply, source, quickReplyChoices(conversation, messages));
+			reply = buildNativeReplyAction(id, nativeReply, source, quickReplyResult(conversation, messages));
 			if (source == null)
 				logReply("action_native_fallback", "notificationId=" + id + " resultKey=" + DEFAULT_AUTO_REPLY_RESULT_KEY);
 		} else if (n.extras.getBoolean(NotificationMessages.STORED)) {
@@ -120,9 +120,10 @@ class MessagingBuilder {
 			final Action stored = findReplyAction(n.actions);
 			final RemoteInput input = findFreeFormRemoteInput(stored);
 			if (input == null) return;
-			final CharSequence[] choices = quickReplyChoices(conversation, messages);
-			if (Arrays.equals(input.getChoices(), choices)) return;
-			reply = buildReplyAction(stored.actionIntent, input.getResultKey(), input.getExtras(), choices);
+			final QuickReply.Result result = quickReplyResult(conversation, messages);
+			if (Arrays.equals(input.getChoices(), result == null ? null : result.choices())
+					&& (SDK_INT < Q || input.getEditChoicesBeforeSending() == editChoicesMode(result))) return;
+			reply = buildReplyAction(stored.actionIntent, input.getResultKey(), input.getExtras(), result);
 		} else {
 			final Action fromActions = replyFromActions(conversation, id, n.actions, messages);
 			reply = fromActions != null ? fromActions
@@ -133,9 +134,15 @@ class MessagingBuilder {
 				+ " nativeReply=" + (nativeReply != null));
 	}
 
-	@Nullable private CharSequence[] quickReplyChoices(final Conversation conversation, @Nullable final List<Message> messages) {
-		return mQuickReplyEnabled && SDK_INT >= P && messages != null && !messages.isEmpty()
-				? QuickReply.choices(messages, conversation.isGroupChat()) : null;
+	@Nullable private QuickReply.Result quickReplyResult(final Conversation conversation, @Nullable final List<Message> messages) {
+		return mQuickReplyEnabled && SDK_INT >= P
+				? QuickReply.evaluate(messages, conversation.isGroupChat(), mSemanticMatcher) : null;
+	}
+
+	private int editChoicesMode(@Nullable QuickReply.Result result) {
+		if (result == null) return RemoteInput.EDIT_CHOICES_BEFORE_SENDING_AUTO;
+		return result.source() == QuickReply.Source.SEMANTIC && !mSemanticDirectSend
+				? RemoteInput.EDIT_CHOICES_BEFORE_SENDING_ENABLED : RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED;
 	}
 
 	/** @return appropriate PendingIntent flags, including FLAG_MUTABLE on Android 12+ for RemoteInput. */
@@ -164,7 +171,7 @@ class MessagingBuilder {
 		if (action != null) {
 			if (BuildConfig.DEBUG) Log.d(TAG, "Found reply action via notification actions fallback");
 			return buildNativeReplyAction(id, action.actionIntent, findFreeFormRemoteInput(action),
-					quickReplyChoices(conversation, messages));
+					quickReplyResult(conversation, messages));
 		}
 		if (BuildConfig.DEBUG) Log.d(TAG, "No reply action found in notification actions");
 		return null;
@@ -172,19 +179,19 @@ class MessagingBuilder {
 
 	/** Keep the native target even when CarExtender omits its RemoteInput descriptor. */
 	private Action buildNativeReplyAction(int id, PendingIntent target, @Nullable RemoteInput source,
-			@Nullable CharSequence[] choices) {
+			@Nullable QuickReply.Result result) {
 		final String resultKey = source == null ? DEFAULT_AUTO_REPLY_RESULT_KEY : source.getResultKey();
 		return buildReplyAction(proxyDirectReply(id, target, resultKey), resultKey,
-				source == null ? null : source.getExtras(), choices);
+				source == null ? null : source.getExtras(), result);
 	}
 
-	private static Action buildReplyAction(PendingIntent target, String resultKey,
-			@Nullable Bundle extras, @Nullable CharSequence[] choices) {
+	private Action buildReplyAction(PendingIntent target, String resultKey,
+			@Nullable Bundle extras, @Nullable QuickReply.Result result) {
 		RemoteInput.Builder input = new RemoteInput.Builder(resultKey).setAllowFreeFormInput(true).setLabel(REPLY_LABEL);
 		if (extras != null) input.addExtras(extras);
-		if (choices != null) {
-			input.setChoices(choices);
-			if (SDK_INT >= Q) input.setEditChoicesBeforeSending(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED);
+		if (result != null) {
+			input.setChoices(result.choices());
+			if (SDK_INT >= Q) input.setEditChoicesBeforeSending(editChoicesMode(result));
 		}
 		Action.Builder action = new Action.Builder(null, REPLY_LABEL, target).addRemoteInput(input.build())
 				.setAllowGeneratedReplies(true);
@@ -301,9 +308,16 @@ class MessagingBuilder {
 	}
 
 	MessagingBuilder(final Context context, final Controller controller, final boolean quickReplyEnabled) {
+		this(context, controller, quickReplyEnabled, null, false);
+	}
+
+	MessagingBuilder(final Context context, final Controller controller, final boolean quickReplyEnabled,
+			@Nullable final QuickReply.SemanticMatcher semanticMatcher, final boolean semanticDirectSend) {
 		mContext = context;
 		mController = controller;
 		mQuickReplyEnabled = quickReplyEnabled;
+		mSemanticMatcher = semanticMatcher;
+		mSemanticDirectSend = semanticDirectSend;
 		mUserSelf = new Person.Builder().setName("我").setIcon(sCachedSelfIcon).build();
 		loadSelfIconAsync(context);
 
@@ -438,7 +452,7 @@ class MessagingBuilder {
 				.setPackage(mContext.getPackageName());
 		final PendingIntent replyPendingIntent = PendingIntent.getBroadcast(mContext, id, replyIntent, pendingIntentFlags());
 		logReply("action_synthetic", "notificationId=" + id);
-		return buildReplyAction(replyPendingIntent, "synthetic_reply_result_key", null, quickReplyChoices(conversation, messages));
+		return buildReplyAction(replyPendingIntent, "synthetic_reply_result_key", null, quickReplyResult(conversation, messages));
 	}
 
 	private static boolean isSyntheticReplyAvailable() {
@@ -519,6 +533,8 @@ class MessagingBuilder {
 	private static final String REPLY_LABEL = "回复";
 	private final Controller mController;
 	private final boolean mQuickReplyEnabled;
+	@Nullable private final QuickReply.SemanticMatcher mSemanticMatcher;
+	private final boolean mSemanticDirectSend;
 	private volatile Person mUserSelf;
 	private static final String TAG = WeChatDecorator.TAG;
 }

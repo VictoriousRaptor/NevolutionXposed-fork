@@ -6,7 +6,7 @@
 
 - 微信通知栏直接回复（内置微信 8.0.72 / 8.0.76 / 8.0.77 / 8.0.78 / 8.0.79 / 8.0.80 版本适配）
 - 微信回复、图片、撤回和原生已读各有独立的版本与签名门禁。应用内发送状态观察已移除。微信 8.0.80 的手机及平板适配见 [8.0.80 记录](docs/wechat-8.0.80-findings.md)。当前模块版本为 **3.10.0 / versionCode 26**。
-- 通知栏快捷回复（独立开关 `WeChatDecorator.quick_reply`，默认开启，Android 9+）：支持同发送者短窗拆句合并、选择问动态抽取（`A / B / 都可以`）及行程、进度、吃饭、在吗、可行性、存在、意愿、确认与礼貌寒暄等多场景短语，未命中高确定性场景时保守回退「好的」「收到」，Android 10+ 点按即发送，回复成功后静默收起。
+- 通知栏快捷回复（Android 9+，默认开启）支持同发送者短窗拆句合并、选择问动态抽取（`A / B / 都可以`）和常见问句、状态问及寒暄。规则未命中时，可选的实验性语义层在设备上离线匹配中文口语，仍未命中时提供「好的」「收到」。Android 10+ 上点按语义建议默认先填入回复框，启用「语义建议点按直接发送」可改为立即发送。规则和普通短语仍点按发送，回复成功后静默收起。修改开关后重启微信进程。
 - 微信聊天输入框物理键盘回车交由输入法处理（独立开关，默认关闭）：在 Pre-IME 阶段精准放行聊天主输入框的物理键盘 `Enter` / 小键盘 `Enter` 与 `Shift + Enter`（以及不抢占 `Ctrl + Enter`），避免平板/大屏模式下微信强行抢回车直发，同时保留输入法候选上屏、空闲换行与 `IME_ACTION_SEND` 发送。
 - 微信 8.0.80 ClawBot 转发增强（独立开关 `WeChatDecorator.clawbot_forward`，默认关闭，精确适配 `8.0.80/3200`、`3202`、`3220`）：恢复转发选人页的原生 ClawBot 入口标记与配置开关，跳过单图/文件/视频/应用消息随原内容附发的冗余文本摘要，并在转发文字给 ClawBot 时保留原始正文，详见 [ClawBot 普通转发记录](docs/wechat-8.0.80-clawbot-forward-findings.md)。
 - 统一关闭跳过安装启动门禁：`com.android.systemui` 与 `com.tencent.mm` 进程启动时读取配置快照，关闭对应功能即跳过类查找、ART `deoptimize` 与 hook 安装（全部开关关闭时在微信进程零 hook 注入）；从关闭转为开启需重启对应目标进程。
@@ -263,3 +263,6 @@ Apache License 2.0
 - [NevolutionXposed](https://github.com/notxx/NevolutionXposed)
 - [galaxywatch-wechat](https://github.com/shentam/galaxywatch-wechat)
 - [LSPosed](https://github.com/LSPosed/LSPosed)
+- `BAAI/bge-small-zh-v1.5`（北京智源人工智能研究院，MIT）为语义快捷回复提供离线蒸馏的教师模型。[模型卡与许可](https://huggingface.co/BAAI/bge-small-zh-v1.5)
+- `MinishLab/model2vec`（Copyright © 2024 Thomas van Dongen，MIT）用于离线蒸馏。[MIT 许可](https://github.com/MinishLab/model2vec/blob/main/LICENSE)
+- `fxsjy/jieba`（Copyright © 2013 Sun Junyi，MIT）的 `dict.txt` 提供中文词表来源。[MIT 许可](https://github.com/fxsjy/jieba/blob/master/LICENSE)

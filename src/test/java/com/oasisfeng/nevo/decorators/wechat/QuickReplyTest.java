@@ -20,6 +20,7 @@ import java.util.List;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -43,6 +44,7 @@ public class QuickReplyTest {
     private static final CharSequence[] MORNING_GREETING = {"早安", "早上好"};
     private static final CharSequence[] NIGHT_GREETING = {"晚安", "好梦"};
     private static final CharSequence[] WAIT_ACK = {"好的，不急", "好的", "没事你先忙"};
+    private static final String SEMANTIC_QUESTION = "走到哪一站啦";
 
     @Test public void recognizesConfirmationOnlyInTheLastSentence() {
         for (String text : List.of("这是最终版吗", "你看这是不是最终版？", "我改完了。这是最终版吗？")) {
@@ -255,6 +257,98 @@ public class QuickReplyTest {
                 message("这是最终版吗？", 10_000L, alice),
                 message("[图片]", 15_000L, alice)
         ), false));
+    }
+
+    @Test public void ruleShortCircuitsSemanticMatcher() {
+        QuickReply.Result result = QuickReply.evaluate(List.of(message("你今天有空吗？")), false,
+                (sentence, group) -> { throw new AssertionError("Tier 1 must short-circuit"); });
+        assertEquals(QuickReply.Source.RULE, result.source());
+        assertArrayEquals(PRESENCE, result.choices());
+    }
+
+    @Test public void semanticPreGateBlocksSensitiveAndOutOfScopeCandidates() {
+        QuickReply.SemanticMatcher unexpected = (sentence, group) -> {
+            throw new AssertionError("Pre-gate must short-circuit");
+        };
+        for (String text : List.of("好", "内容".repeat(19), "１２３４", "验证码 123456", "快递编号是 1234567",
+                "转账给同事", "这份合同签字", "今晚不用发了", "我已经做好了", "听说要提前到",
+                "看下 https://example.invalid/status 弄妥了没呀", "同事说。地铁还剩几站",
+                "运行 echo demo", "看下 <html>", "式子 a=b", "截图。内容是 123456")) {
+            assertEquals(text, QuickReply.Source.ORDINARY,
+                    QuickReply.evaluate(List.of(message(text)), false, unexpected).source());
+        }
+    }
+
+    @Test public void semanticMatcherGetsTrimmedSentenceWithQuestionMarkAndGroupFlag() {
+        QuickReply.Result result = QuickReply.evaluate(List.of(message("前面一句。 你到了 ? ")), true,
+                (sentence, group) -> {
+                    assertEquals("你到了？", sentence);
+                    assertTrue(group);
+                    return TRAVEL_PROGRESS;
+                });
+        assertEquals(QuickReply.Source.SEMANTIC, result.source());
+        assertArrayEquals(TRAVEL_PROGRESS, result.choices());
+    }
+
+    @Test public void bundledSemanticModelSuppliesColloquialSuggestions() {
+        QuickReplyModelStore store = new QuickReplyModelStore();
+        store.preloadAsync(Runnable::run);
+        QuickReply.Result result = QuickReply.evaluate(List.of(message(SEMANTIC_QUESTION)), false, store);
+        assertEquals(QuickReply.Source.SEMANTIC, result.source());
+        assertArrayEquals(TRAVEL_PROGRESS, result.choices());
+    }
+
+    @Test public void semanticReplyChoicesDefaultToEditingAndCanOptIntoDirectSend() {
+        Context context = RuntimeEnvironment.getApplication();
+        QuickReply.SemanticMatcher matcher = (sentence, group) -> sentence.equals(SEMANTIC_QUESTION) ? TRAVEL_PROGRESS : null;
+        for (boolean directSend : new boolean[]{false, true}) {
+            MessagingBuilder builder = new MessagingBuilder(context, new MessagingBuilder.Controller() {}, true, matcher, directSend);
+            try {
+                Notification semantic = rawNotification(context, SEMANTIC_QUESTION, 100, 1);
+                builder.buildConversation(conversation(), 1, semantic, List.of());
+                assertArrayEquals(TRAVEL_PROGRESS, input(semantic).getChoices());
+                assertEquals(directSend ? RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED
+                        : RemoteInput.EDIT_CHOICES_BEFORE_SENDING_ENABLED, input(semantic).getEditChoicesBeforeSending());
+
+                Notification rule = rawNotification(context, "到了吗？", 200, 2);
+                builder.buildConversation(conversation(), 2, rule, List.of());
+                assertArrayEquals(TRAVEL_PROGRESS, input(rule).getChoices());
+                assertEquals(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED, input(rule).getEditChoicesBeforeSending());
+
+                Notification ordinary = rawNotification(context, "[图片]", 300, 3);
+                builder.buildConversation(conversation(), 3, ordinary, List.of());
+                assertArrayEquals(ORDINARY, input(ordinary).getChoices());
+                assertEquals(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED, input(ordinary).getEditChoicesBeforeSending());
+            } finally {
+                builder.close();
+            }
+        }
+    }
+
+    @Test public void storedReplyActionRebuildsWhenOnlyTheEditModeChanges() {
+        Context context = RuntimeEnvironment.getApplication();
+        MessagingBuilder.Controller controller = new MessagingBuilder.Controller() {};
+        QuickReply.SemanticMatcher matcher = (sentence, group) -> TRAVEL_PROGRESS;
+        MessagingBuilder direct = new MessagingBuilder(context, controller, true, matcher, true);
+        MessagingBuilder edit = new MessagingBuilder(context, controller, true, matcher, false);
+        try {
+            ConversationManager.Conversation conversation = conversation();
+            Notification notification = rawNotification(context, SEMANTIC_QUESTION, 100, 1);
+            MessagingStyle style = direct.buildConversation(conversation, 1, notification, List.of());
+            NotificationMessages.flatIntoExtras(style, notification.extras);
+            Notification.Action previous = notification.actions[0];
+            assertArrayEquals(TRAVEL_PROGRESS, input(notification).getChoices());
+            assertEquals(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED, input(notification).getEditChoicesBeforeSending());
+
+            edit.buildConversation(conversation, 1, notification, List.of());
+            assertNotSame(previous, notification.actions[0]);
+            assertEquals(previous.actionIntent, notification.actions[0].actionIntent);
+            assertArrayEquals(TRAVEL_PROGRESS, input(notification).getChoices());
+            assertEquals(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_ENABLED, input(notification).getEditChoicesBeforeSending());
+        } finally {
+            direct.close();
+            edit.close();
+        }
     }
 
     private static MessagingStyle.Message message(String text) {

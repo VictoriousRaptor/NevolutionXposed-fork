@@ -19,10 +19,13 @@
 
 ## 通知栏快捷回复
 
-- 微信主进程的通知增强开启时，`WeChatDecorator.Local.onCreate(SharedPreferences)` 读取默认开启的 `WeChatDecorator.quick_reply`（设置 schema 16）。修改后重启微信进程。快捷短语适用于现有可回复的私聊和群聊通知。原生回复保持既有可用性判定，合成回复仍经过 `WeChatReplyProfile` 的版本匹配和完整签名门禁。
-- `NotificationMessages.rebuild()` 先按现有规则生成当前通知轮次。`MessagingBuilder` 将当前轮次 `List<Message>` 及群聊标记传入 `QuickReply.choices(messages, groupChat)`。当最后一条消息为同发送者短时间窗（2 分钟内）的纯问号续句或以「还是」开头的拆句时，与紧邻前一条非媒体文本合并后再提取末句（群聊严格校验同发送者，媒体与语音转写绝不向前穿透）。本地按优先级依次判定：选择问动态抽取（`A / B / 都可以`，拦截副词「还是」与间接引语）、行程/任务进度/吃饭状态问、在吗/可行性/存在/来去想意图（剥离句尾语气词与前导时间/主语修饰并区分「来/不来」「去/不去」「想/不想」）/偏好/通用确认问、短句礼貌与寒暄；未命中高确定性场景、开放式问题、媒体及语音转写均保守回退为「好的」「收到」。撤回后重建的卡片随实际展示内容刷新候选词。
-- Android 9 起在现有自由文本回复动作的 `RemoteInput` 上设置预设选项，Android 10 起显式要求点选即发送。提交仍走原有动作与读/回显流程。原卡片完成刷新时收起快捷短语，后续来信按现有轮次恢复候选。Android 8、系统未展示候选或开关关闭时，可继续使用已有手动回复入口。
-- 沿用 `NX_REPLY` 的派发诊断，无候选词或消息正文日志。回归覆盖确认问句和开放式问题、媒体更新、撤回后最新来信、同一动作的手输、回复后收起及下一轮恢复。按钮布局与真实收发应在目标系统上分别验收。
+- 设置 schema 17 新增 `WeChatDecorator.quick_reply_semantic` 和 `WeChatDecorator.quick_reply_semantic_direct_send`，均默认关闭。语义层依赖默认开启的 `WeChatDecorator.quick_reply`，语义直发依赖语义层。修改后重启微信进程。`StartupFlags.quickReplySemantic()` 同时要求通知增强、快捷回复和语义层开启。`WeChatDecorator.Local.onCreate` 按相同条件启动后台预加载，关闭任一项时零模型读取及解析。
+- `NotificationMessages.rebuild()` 生成当前轮次，`MessagingBuilder` 将消息和群聊标记传入 `QuickReply.evaluate(...)`。媒体、语音转写或空白来信进入 Tier 0 普通短语路径。同发送者两分钟内的纯问号续句或「还是」拆句可与紧邻的前一条纯文本合并，再提取末句。Tier 1 依次匹配选择问动态抽取、状态问、结构化问句及礼貌寒暄，命中即返回。
+- Tier 1 未命中时，Tier 2 保留末句问号，并过滤长度不在 2 至 36 个 UTF-16 单元内的文本、纯数字、网址、代码、财务和标识符、间接转述以及缺少疑问信号的高风险陈述或否定。网址等内容也在断句前检查，避免链接被句点切开后绕过过滤。FMM 分词、INT8 池化和各意图原型最大点积均在本机执行。最高分须通过私聊或更严格的群聊阈值（默认 0.38 或 0.43），与第二名分差至少 0.06。最高分落入 Sink 或问句专用意图缺少疑问信号时，回退为「好的」「收到」。
+- `QuickReplyModelStore` 后台加载一次 `NXQR` v1。先通过 libxposed API 102 `openRemoteFile("quick_reply_semantic.nxqr")` 尝试可选只读覆盖，再在覆盖文件缺失、不可读或无效时读取模块类路径资源。解析校验文件头、边界、CRC32、意图标志和锚点引用。加载中或内置资源不可用时，规则及普通短语照常返回。
+- 快捷短语适用于 Android 9 起可回复的私聊和群聊通知。现有原生回复按可用性判定，合成回复仍由 `WeChatReplyProfile` 校验版本与完整签名。Android 10 起，语义候选默认设置 `EDIT_CHOICES_BEFORE_SENDING_ENABLED`，点按先填入回复框。规则、普通短语和显式启用语义直发时使用 `EDIT_CHOICES_BEFORE_SENDING_DISABLED`。已存卡片重建时，候选词或编辑模式改变即重建动作。提交沿用原有读/回显流程，完成后收起快捷短语，后续来信恢复候选。Android 8、系统未展示候选或快捷回复关闭时，仍可手动回复。
+- `WeChat.QuickReply` 启动时记录一条脱敏的 `stage=semantic_ready`（格式、来源、词表、维度、意图数及加载耗时）或 `stage=semantic_unavailable`（固定原因）。Debug 评估日志仅含群聊标记、命中及 Sink 状态、意图 ID、分数与分差分桶和耗时。派发诊断沿用 `NX_REPLY`。日志排除消息、词元、候选词、联系人及 talker。
+- 离线 Python 评测和主机单元测试已验证模型解析、合成基准、规则优先、配置迁移、后台回退及 Robolectric 的回复动作编辑模式。真机 instrumentation、微信进程的模型加载日志、OEM 通知栏编辑与实际消息收发仍待验证。
 
 ## 微信 8.0.80 的 ClawBot 转发
 

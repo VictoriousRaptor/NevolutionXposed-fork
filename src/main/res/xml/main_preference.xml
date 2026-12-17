@@ -16,6 +16,18 @@
 			android:summary="@string/decorator_wechat_quick_reply_description"
 			android:title="@string/decorator_wechat_quick_reply_title"/>
 		<CheckBoxPreference
+			android:key="WeChatDecorator.quick_reply_semantic"
+			android:defaultValue="false"
+			android:dependency="WeChatDecorator.quick_reply"
+			android:summary="@string/decorator_wechat_quick_reply_semantic_description"
+			android:title="@string/decorator_wechat_quick_reply_semantic_title"/>
+		<CheckBoxPreference
+			android:key="WeChatDecorator.quick_reply_semantic_direct_send"
+			android:defaultValue="false"
+			android:dependency="WeChatDecorator.quick_reply_semantic"
+			android:summary="@string/decorator_wechat_quick_reply_semantic_direct_send_description"
+			android:title="@string/decorator_wechat_quick_reply_semantic_direct_send_title"/>
+		<CheckBoxPreference
 			android:key="WeChatDecorator.voice_auto_transcribe"
 			android:defaultValue="true"
 			android:dependency="WeChatDecorator.enabled"

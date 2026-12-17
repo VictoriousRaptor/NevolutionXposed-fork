@@ -18,12 +18,26 @@ import org.junit.Test;
 public class RemotePreferenceStoreTest {
 	@Test public void quickReplyDefaultsOnAndKeepsExplicitChoicesWhenUpgradingFrom15() {
 		String key = RemotePreferenceStore.KEY_QUICK_REPLY;
-		assertEquals(16, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
+		assertEquals(17, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
 		Map<String, Boolean> upgraded = RemotePreferenceStore.migratedLocalValues(Collections.emptyMap(), 15);
 		assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(upgraded, Collections.emptyMap()).get(key));
 		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(upgraded, Collections.singletonMap(key, false)).get(key));
 		Map<String, Boolean> explicit = RemotePreferenceStore.migratedLocalValues(Collections.singletonMap(key, false), 15);
 		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(explicit, Collections.singletonMap(key, true)).get(key));
+	}
+
+	@Test public void semanticQuickReplyPreferencesDefaultOffAndKeepChoicesWhenUpgradingFrom16() {
+		for (String key : new String[]{RemotePreferenceStore.KEY_QUICK_REPLY_SEMANTIC,
+				RemotePreferenceStore.KEY_QUICK_REPLY_SEMANTIC_DIRECT_SEND}) {
+			Map<String, Boolean> upgraded = RemotePreferenceStore.migratedLocalValues(Map.of(), 16);
+			assertFalse(upgraded.containsKey(key));
+			assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(upgraded, Map.of()).get(key));
+			assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(upgraded, Map.of(key, true)).get(key));
+			Map<String, Boolean> localOff = RemotePreferenceStore.migratedLocalValues(Map.of(key, false), 16);
+			assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(localOff, Map.of(key, true)).get(key));
+			Map<String, Boolean> localOn = RemotePreferenceStore.migratedLocalValues(Map.of(key, true), 16);
+			assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(localOn, Map.of(key, false)).get(key));
+		}
 	}
 
 	@Test public void clawBotForwardDefaultsOffAndMigratesIndependentlyOfNotificationEnhancement() {

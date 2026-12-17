@@ -1,6 +1,9 @@
 # 微信通知栏超轻量端侧语义快捷回复调研与实施方案
 
-> 状态：**技术调研与实施方案（设计阶段，尚未落地代码或真机验证）**
+> **Phase 2A 已实现并通过离线评测与主机单元测试。** 真机 instrumentation、微信运行时加载与 OEM 通知栏交互待验证。
+>
+> Stage 0 在 200 条合成样本上通过。精确意图召回率 **55.0%**（55/100），已接受正例准确率 **93.2%**（55/59），负例误报率 **2.0%**（2/100）。构建时 float 与 INT8 的平均余弦误差为 **4.08e-5**。内置模型采用中文词表上的 PCA-128 + ABTT，含 18,000 个词元、13 个意图和 135 条锚点，原始大小 2,534,792 字节，ZIP 约 **2.34 MB**。NXQR v1 的意图标志位 bit 1 用于 `requiresQuestion`。
+>
 > 适用基线：NevolutionXposed `3.10.0`（`versionCode 26`，libxposed API 102，`staticScope=true`，`minSdk 26` / `targetSdk 34` / `compileSdk 37.2`）
 > 前序背景：承接「ColorOS 智能快捷回复调研」结论：
 > 1. 第一阶段（上下文感知规则 + `A 还是 B` 动态槽位抽取 + 细分问句/状态/礼貌场景）已落地于 `QuickReply.java` 与 `MessagingBuilder.java`。
@@ -91,16 +94,16 @@
 
 ```mermaid
 flowchart TD
-    A["MessagingBuilder 传入当前轮次 messages + groupChat"] --> B["Tier 0: 不可回复与安全门禁"]
-    B -->|"媒体 / 语音转写 / 空串 / 超长(>48字) / 纯数字 / URL"| Z["保守回退: ORDINARY {好的, 收到}"]
-    B -->|"合法短文本"| C["Tier 1: 现有 QuickReply 确定性规则引擎 (<0.1ms)"]
+    A["MessagingBuilder 传入当前轮次 messages + groupChat"] --> B["Tier 0: 检查最后一条消息"]
+    B -->|"媒体 / 语音转写 / 空串"| Z["保守回退: ORDINARY {好的, 收到}"]
+    B -->|"可用文本"| C["Tier 1: 现有 QuickReply 确定性规则"]
     C -->|"命中选择问 / 状态问 / 结构化问句 / 短礼貌寒暄"| R1["输出 RULE 候选词 (点按直发)"]
     C -->|"未命中 (原逻辑回退 ORDINARY)"| D{"quick_reply_semantic 开关启用\n且语义模型就绪?"}
     D -->|"否"| Z
-    D -->|"是"| E["Tier 2 前置门禁: 否定/陈述/群聊加严过滤"]
+    D -->|"是"| E["Tier 2 前置门禁: 长度、数字、网址、代码及高风险内容"]
     E -->|"拦截"| Z
-    E -->|"放行"| F["Tier 2 语义检索\nPhase 2A: 纯 Java Model2Vec (<0.5ms 同步)\nPhase 2B: 可选 LiteRT bge-small-zh (异步刷新)"]
-    F --> G["原型匹配 + 反例吸收槽竞争 + 双阈值裁决\nscore1 >= τ_abs 且 score1 - score2 >= τ_margin"]
+    E -->|"放行"| F["Tier 2 语义检索\nPhase 2A: 纯 Java Model2Vec"]
+    F --> G["原型匹配、Sink 竞争、双阈值裁决和疑问信号检查"]
     G -->|"命中反例槽或置信度不足"| Z
     G -->|"高置信度命中意图槽"| R2["输出 SEMANTIC 候选词\n(默认先填入输入框确认，可选直发)"]
 ```
@@ -134,18 +137,19 @@ flowchart TD
 针对「点按快捷回复直接发给微信好友」的高社交风险，实施四层叠加护栏：
 
 1. **输入前置过滤（Pre-Gate）**：
-   - 仅处理 `2 <= length <= 48` 的纯文本末句（复用 `QuickReply` 现有的媒体占位与 `VoiceNotificationText.PLAIN` 跳过逻辑，不穿透历史媒体）。
-   - 包含 `http://`、`https://`、大段数字/验证码/订单号、JSON/代码符号的消息直接跳过。
-   - **主语陈述护栏**（面向静态模型）：若句子不含问号/疑问词，且以 `"我已经"`、`"我刚"`、`"不用"`、`"别再"`、`"算了"` 等高危陈述/否定前缀开头，不触发动作类意图（仅允许礼貌/提醒类或直接回退）。
+   - Tier 1 未命中时，检查保留问号的末句，长度为 2 至 36 个 UTF-16 单元。媒体占位与 `VoiceNotificationText.PLAIN` 继续使用普通短语。
+   - 纯数字、网址、代码、连续六位数字、验证码及订单号等标识符、财务内容和间接引语均被过滤。对断句前文本检查内容类条件，保留被句点拆开的网址等证据。
+   - 缺少疑问信号且以「我已经」「我刚」「不用」「别再」「算了」等高风险陈述或否定表达开头时，回退为普通短语。
 2. **反例吸收槽竞争**：将 `ORDINARY_SINK_*` 纳入同一余弦打分池，若 Top-1 落入任意 Sink 槽则直接回退。
 3. **双阈值裁决（Dual-Threshold）**：
-   - 绝对相似度门槛：`score(top1) >= τ_abs`（私聊初值 `0.74`，群聊加严 `+0.05` 至 `0.79`，具体数值由离线 Golden Benchmark 校准）。
-   - 区分度门槛：`score(top1) - score(top2_different_intent) >= τ_margin`（初值 `0.06`），防止语义模糊句在多个意图间摇摆。
+   - 绝对相似度门槛采用模型内的意图阈值，私聊默认 `0.38`，群聊默认 `0.43`。
+   - 区分度门槛为 `score(top1) - score(top2_different_intent) >= 0.06`。
+   - 行程进度、任务进度、饮食确认和空闲状态四个意图设置 `requiresQuestion`。最高分命中该类意图时还须检测到疑问信号。
 4. **交互安全门禁（`RemoteInput.setEditChoicesBeforeSending`）**：
    - 现有 `MessagingBuilder.buildReplyAction()` 对规则候选词固定设置 `EDIT_CHOICES_BEFORE_SENDING_DISABLED`（点按直发）。
    - 引入语义层后，将 `QuickReply` 返回结构升级为 `QuickReply.Result(CharSequence[] choices, Source source)`：
      - `Source.RULE` / `Source.ORDINARY`：保持现有行为（点按直发）；
-     - `Source.SEMANTIC`：当检测到由概率语义模型产出时，**默认启用 `EDIT_CHOICES_BEFORE_SENDING_ENABLED`**（Android 10+ 点击芯片先填入回复输入框确认后再发），并在设置中提供“语义建议点按直接发送”独立开关（默认关闭），兼顾智能与零社死。
+     - `Source.SEMANTIC` 默认使用 `EDIT_CHOICES_BEFORE_SENDING_ENABLED`。Android 10+ 点按候选词先填入回复框，可编辑后发送。「语义建议点按直接发送」默认关闭。
 
 ---
 
@@ -164,12 +168,12 @@ flowchart TD
    - 合并 GB2312 一级常用简体汉字（~3,755 字）作为未登录词（OOV）回退单元；
    - 合并意图原型表与微信高频口语词（确保原型中的核心词完整收录）。
 3. **Model2Vec 无语料蒸馏**：
-   - 调用 `model2vec.distill.distill("BAAI/bge-small-zh-v1.5", vocabulary=vocab, pca_dims=128, sif_coefficient=1e-4)`；
+   - 用 `model2vec.distill` 提取完整维度的词向量，再在导出的中文词表上拟合 PCA。ABTT 去除前 5 个主成分并保留后续 128 维，应用软白化与语气词降权。
    - 同步计算 `quick-reply-intents.json` 中每个原型句经同一 Model2Vec 模型编码并 L2 归一化后的向量（与端侧计算路径严格一致，消除离线/在线漂移）。
 4. **INT8 对称按行量化 + 打包为自定义二进制文件 `quick_reply_semantic.nxqr`**：
-   - `model2vec.distill` 已在蒸馏阶段完成 SIF/Zipf 加权；导出时对每个词向量 $w \in \mathbb{R}^{D}$ 计算 `scale = max(|w|) / 127.0f`，权重存为 `int8[D]`，`scale` 存为 `float32`（每词仅 `D + 4` 字节）。
+   - 导出时对每个词向量 $w \in \mathbb{R}^{D}$ 计算 `scale = max(|w|) / 127.0f`，权重存为 `int8[D]`，`scale` 存为 `float32`（每词占 `D + 4` 字节）。
    - `20,000` 词 × `128` 维：`2.64 MB` 向量表 + `~0.24 MB` UTF-8 词表 ≈ **2.88 MB 未压缩**（若降维至 `D=96` 则约 **2.24 MB 未压缩**；经 APK ZIP 压缩后增量约 **1.5 ~ 2.2 MB**）。
-   - 预编码原型向量（约 80–100 条 × 128 × 1 B）仅 **~13 KB**。
+   - 预编码原型为 135 条，每条占 133 字节（意图 ID、量化比例及 128 维 INT8 权重）。
 
 ### 4.2 二进制格式规范（`NXQR` v1）
 
@@ -190,14 +194,14 @@ Header (32 bytes, Little-Endian):
 Section 1 — Vocabulary Table (V entries):
   uint16 utf8ByteLen + byte[utf8ByteLen] tokenUtf8
 
-Section 2 — Quantized Token Embeddings (V rows, SIF/Zipf weights already folded into vectors):
+Section 2 — Quantized Token Embeddings (V rows, weights already folded into vectors):
   float32 rowScale + int8[dim] quantizedVector
 
 Section 3 — Intent Definitions (I entries):
   uint8  intentId
-  uint8  flags             (bit 0: isSink)
-  float32 thresholdPrivate (τ_abs, e.g. 0.74f)
-  float32 thresholdGroup   (τ_abs_group, e.g. 0.79f)
+  uint8  flags             (bit 0: isSink, bit 1: requiresQuestion)
+  float32 thresholdPrivate (τ_abs, default 0.38f)
+  float32 thresholdGroup   (τ_abs_group, default 0.43f)
   uint8  replyCount + repeated (uint16 utf8ByteLen + byte[utf8ByteLen] replyUtf8)
 
 Section 4 — Prototype Anchors (A entries):
@@ -205,25 +209,26 @@ Section 4 — Prototype Anchors (A entries):
   float32 rowScale + int8[dim] quantizedUnitVector
 ```
 
-### 4.3 纯 Java 端侧推理算法（零 `.so`，< 0.5 ms）
+### 4.3 纯 Java 端侧推理算法（零 `.so`）
 
 新建包内核心类 `QuickReplySemanticModel.java`（**纯 JDK 17，零 Android API 依赖**，可直接在主机 JVM JUnit 中完成全量正确性与性能基准测试）：
 
 1. **轻量中文最大正向匹配分词（FMM）**：
    - 将词表加载为 `HashMap<String, Integer>`（或紧凑开放寻址哈希表以减少对象分配与 GC 压力），并记录首字符最大词长表 `byte[65536]`（单数组仅 64 KB，可 O(1) 跳过不可能成词的前缀）。
-   - 对归一化后的短句（长度 ≤ 48）按 `maxLen = min(maxTokenChars, remaining)` 从长到短尝试查表；未命中整词则退回单字查表；未知字符跳过。
+   - 对通过前置门禁的末句执行 ASCII 小写转换，再用首字符词长表从长到短尝试查表。未匹配时跳过当前字符。
    - 若命中词数 `hitTokens < 2` 且字符覆盖率 `< 0.5`，视为 OOV 过多，直接放弃推断并返回 `null`。
 2. **向量池化与归一化**：
    - 分配局部 `float[dim]` 累加器（`dim = 128` 仅 512 字节）：
      $$\mathbf{v}[j] = \sum_{t \in \text{tokens}} (\text{rowScale}_t \cdot q_{t,j})$$
    - 计算 L2 范数并归一化得到单位向量 $\hat{\mathbf{v}}$（若范数接近 0 则直接回退）。
 3. **原型竞争与双阈值裁决**：
-   - 遍历 `A` 条原型锚点（~80–100 条），计算点积 $s_a = \hat{\mathbf{v}} \cdot \hat{\mathbf{u}}_a$；
+   - 遍历 135 条内置原型锚点，计算点积 $s_a = \hat{\mathbf{v}} \cdot \hat{\mathbf{u}}_a$；
    - 按 `intentId` 聚合每个意图的最高分（Max-Pooling over anchors per intent，比类中心均值更适合同意图多表达形态）；
-   - 找出最高分意图 `best` 与次高分意图 `second`：
+   - 找出最高分意图 `best` 与次高分意图 `second`，并列时优先较小的意图 ID。
      - 若 `best.isSink()` → 返回 `null`（吸收为 `ORDINARY`）；
      - 若 `bestScore < (groupChat ? best.thresholdGroup : best.thresholdPrivate)` → 返回 `null`；
      - 若 `bestScore - secondScore < MARGIN_THRESHOLD`（如 `0.06f`）→ 返回 `null`；
+     - 若 `best.requiresQuestion()` 且末句缺少疑问信号 → 返回 `null`；
      - 否则返回 `best.replies`。
 
 ### 4.4 模型分发与加载方式（避免包可见性坑）
@@ -231,12 +236,11 @@ Section 4 — Prototype Anchors (A entries):
 结合 `NevolutionXposed` 现有架构，提供两种互补加载路径：
 
 - **默认内置路径（Phase 2A 推荐）**：
-  - 将约 1.5–2.2 MB（压缩后）的 `quick_reply_semantic.nxqr` 放入 `src/main/resources/com/oasisfeng/nevo/decorators/wechat/quick_reply_semantic.nxqr`（与现有 `src/main/resources/META-INF/xposed/` 采用同一类路径资源打包机制）。
+  - `src/main/resources/com/oasisfeng/nevo/decorators/wechat/quick_reply_semantic.nxqr` 使用类路径资源打包机制，ZIP 大小约 2.34 MB。
   - 在微信进程内直接通过 **`QuickReplySemanticModel.class.getClassLoader().getResourceAsStream(...)`** 读取——完全不依赖微信查询模块包，与 `commit 3b81c8b` 确立的“不依赖模块 Context”原则 100% 一致。
-  - 仅在 `StartupFlags` 启用 `quick_reply` 且启用 `quick_reply_semantic` 时，在后台线程 `nevo-wechat-bg` 懒加载一次；未启用时**零磁盘读取、零内存分配**。
-- **可选外置热更新路径（基于 libxposed API 102 `openRemoteFile`）**：
-  - 模块 UI（`MainActivity`）可通过 `XposedService.openRemoteFile("quick_reply_semantic.nxqr")` 写入更新后的原型/权重文件；
-  - 微信进程启动时优先尝试 `XposedModule.openRemoteFile("quick_reply_semantic.nxqr")`（返回只读 `ParcelFileDescriptor`），校验魔数与 CRC32 后加载，失败则无缝回退内置资源或禁用语义层。
+  - 通知增强、`quick_reply` 和 `quick_reply_semantic` 同时开启时，后台预加载一次。任一开关关闭时跳过模型 I/O 与解析。加载期间继续使用规则与普通短语。
+- **可选外置覆盖（libxposed API 102 `openRemoteFile`）**：
+  - 微信进程启动时先通过 `XposedModule.openRemoteFile("quick_reply_semantic.nxqr")` 尝试读取只读文件描述符。缺失、读取失败或格式校验失败时读取内置资源。覆盖随微信进程重启生效。设置页提供两个功能开关。
 
 ---
 
@@ -284,13 +288,13 @@ Section 4 — Prototype Anchors (A entries):
 | :--- | :---: | :--- |
 | `tools/quick-reply-intents.json` | 新增 | 声明式中文意图原型表与反例吸收槽（~100 行，仓库唯一需维护的业务配置）。 |
 | `tools/build_quick_reply_semantic.py` | 新增 | 离线无语料构建脚本（Model2Vec 蒸馏 + `jieba` 词表 + INT8 量化打包 `NXQR` + Golden Benchmark 自动验收）。 |
-| `src/main/resources/.../quick_reply_semantic.nxqr` | 新增 | 离线生成的二进制模型文件（~1.5–2.1 MB，不含任何真实聊天样本）。 |
+| `src/main/resources/.../quick_reply_semantic.nxqr` | 新增 | 离线生成的二进制模型文件（ZIP 约 2.34 MB，意图锚点使用合成文本）。 |
 | `src/main/java/.../wechat/QuickReplySemanticModel.java` | 新增 | 纯 Java 无 Android 依赖推理核心：解析 `NXQR`、校验 CRC32、FMM 分词、INT8 向量累加、L2 归一化、原型检索与双阈值裁决。 |
 | `src/main/java/.../wechat/QuickReplyModelStore.java` | 新增 | 懒加载与生命周期管理：后台线程加载内置资源或 `openRemoteFile`，封装失败静默降级、并发安全原子发布与结构化状态日志。 |
 | `src/main/java/.../wechat/QuickReply.java` | 修改 | 1. 保留 `choices(Message)` 与 `choices(List<Message>, boolean)` 向后兼容；<br>2. 新增 `Result(CharSequence[] choices, Source source)` 与 `evaluate(List<Message>, boolean, @Nullable SemanticMatcher)`；<br>3. Tier 1 未命中时，经前置护栏调用 `SemanticMatcher`，失败或低置信度回退 `ORDINARY`。 |
 | `src/main/java/.../wechat/MessagingBuilder.java` | 修改 | 1. 调用 `QuickReply.evaluate(...)` 获取 `Result`；<br>2. 在 `buildReplyAction()` 中按 `Source` 控制 `RemoteInput.setEditChoicesBeforeSending(...)`（`SEMANTIC` 默认 `ENABLED` 先确认再发，`RULE` 保持 `DISABLED`）。 |
 | `src/main/java/.../xposed/RemotePreferenceStore.java` | 修改 | 1. 新增 `KEY_QUICK_REPLY_SEMANTIC = "WeChatDecorator.quick_reply_semantic"`（初期默认 `false`，灰度稳定后可评估默认开启）与可选 `KEY_QUICK_REPLY_SEMANTIC_DIRECT_SEND`（默认 `false`）；<br>2. `CURRENT_SCHEMA_VERSION` 从 `16` 递增至 `17`，补齐迁移单测；<br>3. `StartupFlags` 暴露 `quickReplySemantic()`，关闭时完全跳过模型加载。 |
-| `src/main/java/.../xposed/MainPreference.java` & `res/xml/main_preference.xml` & `strings.xml` | 修改 | 增加“语义快捷回复（实验性）”与“语义建议点按直接发送”开关，依赖 `quick_reply` 总开关；文案明确提示需重启微信进程生效。 |
+| `res/xml/main_preference.xml` 与中英文 `strings.xml` | 修改 | 增加「语义快捷回复（实验性）」与「语义建议点按直接发送」开关，提示修改后重启微信进程。 |
 | `src/main/java/.../wechat/WeChatDecorator.java` | 修改 | 在 `onCreate(SharedPreferences)` 读取开关，仅当启用时在 `bgExecutor` 异步触发 `QuickReplyModelStore.preloadAsync()`，并将只读 matcher 注入 `MessagingBuilder`。 |
 | `docs/wechat-version-adaptation-playbook.md` | 同步更新 | 落地代码时按项目规范同步记录新开关、schema 17、失败回退、诊断日志格式及验证边界。 |
 
@@ -314,8 +318,8 @@ Section 4 — Prototype Anchors (A entries):
 
 - **100% 离线推理**：不发起任何网络请求传递消息文本（Phase 2B 若有模型下载，仅在模块 UI 主动下载静态公开权重文件并校验 SHA-256）。
 - **结构化脱敏诊断日志**：
-  - 初始化阶段输出单行：`WeChat.QuickReply stage=semantic_ready format=nxqr_v1 vocab=<V> dim=<D> intents=<I> loadMs=<ms>` 或 `stage=semantic_unavailable reason=<enum>`。
-  - 热路径仅在 `BuildConfig.DEBUG` 下输出匿名元数据：`stage=semantic_eval group=<bool> hit=<bool> sink=<bool> intentId=<int> scoreBucket=<0.70-0.75> marginBucket=<0.05-0.10> latencyUs=<us>`。
+  - 初始化阶段输出 `WeChat.QuickReply stage=semantic_ready format=nxqr_v1 source=<remote|bundled> vocab=<V> dim=<D> intents=<I> loadMs=<ms>` 或 `stage=semantic_unavailable reason=<enum>`，每次加载一条。
+  - 热路径仅在 `BuildConfig.DEBUG` 下输出 `stage=semantic_eval group=<bool> hit=<bool> sink=<bool> intentId=<int> scoreBucket=<bucket> marginBucket=<bucket> latencyUs=<us>`。分数和分差以 0.1 为间隔分桶。
   - **严禁记录**消息正文、分词结果、原型文本、联系人名称、talker 或账号 ID。
 
 ---

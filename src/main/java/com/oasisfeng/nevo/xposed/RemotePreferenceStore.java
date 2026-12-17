@@ -15,9 +15,11 @@ import com.oasisfeng.nevo.decorators.wechat.ImagePreviewPolicy;
 final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenceChangeListener {
 	static final String GROUP = "settings";
 	static final String SCHEMA_VERSION_KEY = "settings_schema_version";
-	static final int CURRENT_SCHEMA_VERSION = 16;
+	static final int CURRENT_SCHEMA_VERSION = 17;
 	static final String KEY_ENABLED = "WeChatDecorator.enabled";
 	static final String KEY_QUICK_REPLY = "WeChatDecorator.quick_reply";
+	static final String KEY_QUICK_REPLY_SEMANTIC = "WeChatDecorator.quick_reply_semantic";
+	static final String KEY_QUICK_REPLY_SEMANTIC_DIRECT_SEND = "WeChatDecorator.quick_reply_semantic_direct_send";
 	static final String KEY_VOICE_TRANSCRIBE = "WeChatDecorator.voice_auto_transcribe";
 	static final String KEY_PHYSICAL_KEYBOARD_ENTER_IME = "WeChatDecorator.physical_keyboard_enter_ime";
 	static final String KEY_CLAWBOT_FORWARD = "WeChatDecorator.clawbot_forward";
@@ -28,6 +30,8 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 	static final String[] BOOLEAN_KEYS = {
 			KEY_ENABLED,
 			KEY_QUICK_REPLY,
+			KEY_QUICK_REPLY_SEMANTIC,
+			KEY_QUICK_REPLY_SEMANTIC_DIRECT_SEND,
 			KEY_IMAGE_PREVIEW,
 			KEY_IMAGE_PREVIEW_LARGE,
 			KEY_MARKDOWN,
@@ -176,7 +180,7 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 	}
 
 	record StartupFlags(boolean notification, boolean markdown, boolean preserveEmoji,
-						boolean clawBot, boolean keyboard) {
+						boolean clawBot, boolean keyboard, boolean quickReplySemantic) {
 		boolean anyWeChatHook() {
 			return notification || clawBot || keyboard;
 		}
@@ -188,7 +192,9 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 		boolean preserveEmoji = notification && readBoolean(preferences, KEY_PRESERVE_EMOJI);
 		boolean clawBot = readBoolean(preferences, KEY_CLAWBOT_FORWARD);
 		boolean keyboard = readBoolean(preferences, KEY_PHYSICAL_KEYBOARD_ENTER_IME);
-		return new StartupFlags(notification, markdown, preserveEmoji, clawBot, keyboard);
+		boolean quickReplySemantic = notification && readBoolean(preferences, KEY_QUICK_REPLY)
+				&& readBoolean(preferences, KEY_QUICK_REPLY_SEMANTIC);
+		return new StartupFlags(notification, markdown, preserveEmoji, clawBot, keyboard, quickReplySemantic);
 	}
 
 	static boolean readBoolean(SharedPreferences preferences, String key) {

@@ -93,6 +93,9 @@ public class WeChatDecorator extends NevoDecoratorService {
 		private final WeChatAvatar avatars = new WeChatAvatar();
 		static final String PREF_VOICE = "WeChatDecorator.voice_auto_transcribe";
 		private static final String PREF_QUICK_REPLY = "WeChatDecorator.quick_reply";
+		private static final String PREF_QUICK_REPLY_SEMANTIC = "WeChatDecorator.quick_reply_semantic";
+		private static final String PREF_QUICK_REPLY_SEMANTIC_DIRECT_SEND = "WeChatDecorator.quick_reply_semantic_direct_send";
+		private final QuickReplyModelStore quickReplyModels = new QuickReplyModelStore();
 		private final WeChatVoiceAdapter voiceAdapter = new WeChatVoiceAdapter();
 		private final VoiceTranscriptionQueue voiceQueue = new VoiceTranscriptionQueue(SystemClock::elapsedRealtime, this::scheduleVoice,
 				stage -> { if (BuildConfig.DEBUG) Log.d("WeChat.Voice", "stage=" + stage); });
@@ -174,7 +177,13 @@ public class WeChatDecorator extends NevoDecoratorService {
 			int waitMillis = ImagePreviewPolicy.waitMillis(imageWait);
 			imagePreviews.setWaitMillis(waitMillis);
 
-			mMessagingBuilder = new MessagingBuilder(getAppContext(), mReplyController, pref.getBoolean(PREF_QUICK_REPLY, true));
+			boolean quickReplyEnabled = pref.getBoolean(PREF_QUICK_REPLY, true);
+			boolean quickReplySemanticEnabled = !isDisabled() && quickReplyEnabled
+					&& pref.getBoolean(PREF_QUICK_REPLY_SEMANTIC, false);
+			boolean quickReplySemanticDirectSend = pref.getBoolean(PREF_QUICK_REPLY_SEMANTIC_DIRECT_SEND, false);
+			if (quickReplySemanticEnabled) quickReplyModels.preloadAsync(this::runBackground);
+			mMessagingBuilder = new MessagingBuilder(getAppContext(), mReplyController, quickReplyEnabled,
+					quickReplySemanticEnabled ? quickReplyModels : null, quickReplySemanticDirectSend);
 			if (!mRoundResetReceiverRegistered) {
 				ContextCompat.registerReceiver(getAppContext(), mRoundResetReceiver,
 						new IntentFilter(WeChatNotificationRemoval.ACTION_RESET_ROUND), ContextCompat.RECEIVER_EXPORTED);
