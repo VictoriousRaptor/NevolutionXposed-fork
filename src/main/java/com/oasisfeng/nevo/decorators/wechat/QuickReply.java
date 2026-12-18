@@ -80,6 +80,7 @@ final class QuickReply {
     private static final String[] MODAL_LEAD_PREFIXES = {
             "打算", "准备", "确定", "确认", "会", "要", "能", "想"
     };
+    private static final String[] MOTION_PLAN_LEAD_PREFIXES = {"打算", "准备", "会"};
     private static final String[] INDIRECT_CONTEXT_MARKERS = {
             "问", "不管", "无论", "他说", "她说", "听说", "知道"
     };
@@ -87,6 +88,17 @@ final class QuickReply {
             "都行", "都可以", "无所谓", "再说", "再定", "随你", "看情况", "告诉我", "说一声", "通知我", "跟我说", "发我"
     };
     private static final int MAX_INTENT_OBJECT_LENGTH = 10;
+    private static final String[] MOTION_LEAD_INS = {"对了", "对啦", "话说", "顺便问一下"};
+    private static final String[] MOTION_OBJECT_EXCLUSIONS = {"了", "过", "着", "得", "不", "没", "吗", "么", "嘛"};
+    private static final String[] MOTION_EVALUATION_SUFFIXES = {
+            "远", "近", "安全", "合适", "麻烦", "好玩", "好吃", "好看", "好", "堵", "贵", "便宜",
+            "冷", "热", "久", "快", "慢", "累", "难", "容易", "人多", "人少", "值", "稳"
+    };
+    private static final Pattern MOTION_OBJECT = Pattern.compile("\\p{sc=Han}+");
+    private static final Pattern NON_MOTION_PHRASE = Pattern.compile(
+            "来(?:源|自|历|由|势|劲|回|路(?:清楚|$)|电(?:显示|号码|$)|信(?:内容|$))"
+                    + "|去(?:年|掉|除|向|重(?:处理|一下|$)|世(?:的|后|$)|皮$)"
+                    + "|过去(?:的|是|[一二两三四五六七八九十数这那])");
 
     private static final String[] TRAVEL_MARKERS = {
             "到了吗", "到了没", "到哪了", "到哪啦", "到哪里了", "几点到",
@@ -101,45 +113,43 @@ final class QuickReply {
             "吃晚饭了吗", "吃午饭了吗", "吃早饭了吗"
     };
 
-    private static final String[] EMPTY = {};
-
     private record QuestionRule(int maxLength, String[] suffixes, String[] markers,
                                 boolean allowMidSentenceWithoutQuestionMark,
-                                String[] directLeadSuffixes, CharSequence[] reply) {}
+                                @Nullable String motionVerb, CharSequence[] reply) {}
 
     private static final QuestionRule[] QUESTION_RULES = {
             new QuestionRule(16,
                     new String[]{"在吗", "在么", "在嘛", "在不在", "有空吗", "有空没", "有时间吗", "忙不忙", "忙吗"},
                     new String[]{"在不在", "有没有空", "有空吗", "有时间吗", "忙不忙"},
-                    false, EMPTY, PRESENCE),
+                    false, null, PRESENCE),
             new QuestionRule(Integer.MAX_VALUE,
                     new String[]{"行不行", "可以吗", "可以么", "方便吗", "方便不", "行吗", "行么", "ok吗", "OK吗", "Ok吗", "成不成"},
                     new String[]{"能不能", "可不可以", "行不行", "方不方便", "可以吗", "方便吗"},
-                    false, EMPTY, CAPABILITY),
+                    false, null, CAPABILITY),
             new QuestionRule(Integer.MAX_VALUE,
                     new String[]{"有吗", "有没", "有没有"},
                     new String[]{"有没有"},
-                    false, EMPTY, AVAILABILITY),
+                    false, null, AVAILABILITY),
             new QuestionRule(Integer.MAX_VALUE,
                     new String[]{"来不来"},
                     new String[]{"来不来"},
-                    true, new String[]{"来吗", "来么", "来嘛"}, COME_INTENT),
+                    true, "来", COME_INTENT),
             new QuestionRule(Integer.MAX_VALUE,
                     new String[]{"去不去"},
                     new String[]{"去不去"},
-                    true, new String[]{"去吗", "去么", "去嘛"}, GO_INTENT),
+                    true, "去", GO_INTENT),
             new QuestionRule(Integer.MAX_VALUE,
                     new String[]{"想不想"},
                     new String[]{"想不想"},
-                    true, EMPTY, WANT_INTENT),
+                    true, null, WANT_INTENT),
             new QuestionRule(Integer.MAX_VALUE,
                     new String[]{"要吗", "要么", "要不要"},
                     new String[]{"要不要"},
-                    true, EMPTY, PREFERENCE),
+                    true, null, PREFERENCE),
             new QuestionRule(Integer.MAX_VALUE,
                     new String[]{"吗", "么", "对不对", "是不是", "对吗", "是吗"},
                     new String[]{"是不是", "是否", "对不对"},
-                    false, EMPTY, CONFIRMATION)
+                    false, null, CONFIRMATION)
     };
 
     private static final String[] MORNING_WORDS = {"早", "早安", "早上好", "上午好"};
@@ -207,6 +217,15 @@ final class QuickReply {
         if (sentence.isEmpty()) return ORDINARY_RESULT;
         boolean hasQuestionMark = contextText.indexOf('？', end) >= 0 || contextText.indexOf('?', end) >= 0;
 
+        if (semanticMatcher != null) {
+            String candidate = hasQuestionMark ? sentence + "？" : sentence;
+            // Sentence extraction can split a URL or leave an indirect-speech marker in a prior clause.
+            if (passesSemanticPreGate(candidate) && (start == 0 || !containsSemanticTrap(contextText))) {
+                CharSequence[] matched = semanticMatcher.match(candidate, groupChat);
+                if (matched != null && matched.length > 0) return new Result(matched, Source.SEMANTIC);
+            }
+        }
+
         CharSequence[] alt = matchAlternativeChoices(sentence, hasQuestionMark);
         if (alt != null) return new Result(alt, Source.RULE);
 
@@ -219,14 +238,6 @@ final class QuickReply {
         CharSequence[] social = matchSocialPhrase(sentence, hasQuestionMark);
         if (social != null) return new Result(social, Source.RULE);
 
-        if (semanticMatcher != null) {
-            String candidate = hasQuestionMark ? sentence + "？" : sentence;
-            // Sentence extraction can split a URL or leave an indirect-speech marker in a prior clause.
-            if (passesSemanticPreGate(candidate) && (start == 0 || !containsSemanticTrap(contextText))) {
-                CharSequence[] matched = semanticMatcher.match(candidate, groupChat);
-                if (matched != null && matched.length > 0) return new Result(matched, Source.SEMANTIC);
-            }
-        }
         return ORDINARY_RESULT;
     }
 
@@ -385,10 +396,9 @@ final class QuickReply {
         if (normalized.isEmpty()) return null;
 
         for (QuestionRule rule : QUESTION_RULES) {
-            if (normalized.length() <= rule.maxLength()
-                    && matchesQuestionRule(normalized, hasQuestionMark, rule)) {
-                return rule.reply();
-            }
+            if (normalized.length() > rule.maxLength()) continue;
+            CharSequence[] matched = matchQuestionRule(normalized, hasQuestionMark, rule);
+            if (matched != null) return matched;
         }
         return null;
     }
@@ -404,25 +414,51 @@ final class QuickReply {
         return null;
     }
 
-    private static boolean matchesQuestionRule(String sentence, boolean hasQuestionMark, QuestionRule rule) {
-        if (endsWithAny(sentence, rule.suffixes())) return true;
-        if (rule.directLeadSuffixes().length > 0 && matchesDirectLeadSuffix(sentence, rule.directLeadSuffixes())) {
-            return true;
+    @Nullable private static CharSequence[] matchQuestionRule(String sentence, boolean hasQuestionMark, QuestionRule rule) {
+        if (endsWithAny(sentence, rule.suffixes())) return rule.reply();
+        if (rule.motionVerb() != null) {
+            CharSequence[] matched = matchMotionQuestion(sentence, rule.motionVerb(), rule.reply());
+            if (matched != null) return matched;
         }
-        if (hasQuestionMark) return containsAny(sentence, rule.markers());
-        if (rule.allowMidSentenceWithoutQuestionMark()) return matchesMidSentenceIntent(sentence, rule.markers());
-        return startsWithAny(sentence, rule.markers());
+        if (hasQuestionMark) return containsAny(sentence, rule.markers()) ? rule.reply() : null;
+        if (rule.allowMidSentenceWithoutQuestionMark()) {
+            return matchesMidSentenceIntent(sentence, rule.markers()) ? rule.reply() : null;
+        }
+        return startsWithAny(sentence, rule.markers()) ? rule.reply() : null;
     }
 
-    private static boolean matchesDirectLeadSuffix(String sentence, String[] suffixes) {
-        for (String suffix : suffixes) {
-            if (!sentence.endsWith(suffix)) continue;
-            String fullPrefix = sentence.substring(0, sentence.length() - suffix.length()).trim();
-            if (!containsAny(fullPrefix, INDIRECT_CONTEXT_MARKERS) && isPureLeadPrefix(lastClause(fullPrefix), true)) {
-                return true;
-            }
+    @Nullable private static CharSequence[] matchMotionQuestion(String sentence, String verb, CharSequence[] reply) {
+        int particle = sentence.length() - 1;
+        if ("吗么嘛".indexOf(sentence.charAt(particle)) < 0 || sentence.endsWith("干嘛")) return null;
+
+        String stem = sentence.substring(0, particle);
+        // Retain the established bare 来/去 cases, including modal leads such as 会来吗.
+        if (stem.endsWith(verb)) {
+            String prefix = stem.substring(0, stem.length() - verb.length()).trim();
+            if (!containsAny(prefix, INDIRECT_CONTEXT_MARKERS)
+                    && isPureLeadPrefix(lastClause(prefix), MODAL_LEAD_PREFIXES)) return reply;
         }
-        return false;
+
+        String clause = lastClause(sentence);
+        int verbIndex = clause.indexOf(verb);
+        if (verbIndex < 0) return null;
+        int motionStart = verbIndex > 0 && clause.charAt(verbIndex - 1) == '过' ? verbIndex - 1 : verbIndex;
+        if (!isPureLeadPrefix(clause.substring(0, motionStart), MOTION_PLAN_LEAD_PREFIXES)) return null;
+
+        String leadIn = sentence.substring(0, sentence.length() - clause.length()).trim();
+        if (!leadIn.isEmpty()) {
+            if (!leadIn.endsWith("，") && !leadIn.endsWith(",")) return null;
+            String lead = leadIn.substring(0, leadIn.length() - 1).trim();
+            if (!equalsAny(lead, MOTION_LEAD_INS) && !isPureLeadPrefix(lead, null)) return null;
+        }
+
+        String object = clause.substring(verbIndex + verb.length(), clause.length() - 1);
+        if (object.isEmpty()) return reply;
+        if (object.length() > MAX_INTENT_OBJECT_LENGTH || !MOTION_OBJECT.matcher(object).matches()
+                || containsAny(object, MOTION_OBJECT_EXCLUSIONS) || containsAny(object, NON_QUESTION_SUFFIX_MARKERS)
+                || NON_MOTION_PHRASE.matcher(clause.substring(motionStart, clause.length() - 1)).lookingAt()) return null;
+        if (object.endsWith("的")) return CONFIRMATION;
+        return endsWithAny(object, MOTION_EVALUATION_SUFFIXES) ? null : reply;
     }
 
     private static boolean matchesMidSentenceIntent(String sentence, String[] markers) {
@@ -432,7 +468,7 @@ final class QuickReply {
             String fullPrefix = sentence.substring(0, idx).trim();
             String tail = sentence.substring(idx + marker.length()).trim();
             if (!containsAny(fullPrefix, INDIRECT_CONTEXT_MARKERS)
-                    && isPureLeadPrefix(lastClause(fullPrefix), false)
+                    && isPureLeadPrefix(lastClause(fullPrefix), null)
                     && tail.length() <= MAX_INTENT_OBJECT_LENGTH
                     && !containsAny(tail, NON_QUESTION_SUFFIX_MARKERS)) {
                 return true;
@@ -441,12 +477,12 @@ final class QuickReply {
         return false;
     }
 
-    private static boolean isPureLeadPrefix(String text, boolean allowModal) {
+    private static boolean isPureLeadPrefix(String text, @Nullable String[] modalPrefixes) {
         String s = text.trim();
         while (!s.isEmpty()) {
             String stripped = stripLongestPrefix(s, DIRECT_QUESTION_LEAD_PREFIXES);
-            if (stripped.equals(s) && allowModal) {
-                stripped = stripLongestPrefix(s, MODAL_LEAD_PREFIXES);
+            if (stripped.equals(s) && modalPrefixes != null) {
+                stripped = stripLongestPrefix(s, modalPrefixes);
             }
             if (stripped.equals(s)) return false;
             s = stripped;

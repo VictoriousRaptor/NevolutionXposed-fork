@@ -224,6 +224,83 @@ public class QuickReplyTest {
         assertArrayEquals(ORDINARY, QuickReply.choices(message("你觉得谢谢能解决什么？")));
     }
 
+    @Test public void recognizesDirectMovementQuestionsWithDestinationsOrActivities() {
+        for (String text : List.of(
+                "来南沙么", "来南沙么？", "来南沙吗", "来南沙吗?", "来南沙嘛", "来南沙么呀～？",
+                "明天来南沙么", "明天来南沙吗", "今晚来公司吗", "你今晚来公司么",
+                "对了，周末来这边吃饭吗", "对了，来南沙吗", "请问你明天来南沙吗",
+                "过来么", "明天过来吗", "过来南沙么", "来电影院吗", "来路口吗")) {
+            assertArrayEquals(text, COME_INTENT, QuickReply.choices(message(text)));
+        }
+        for (String text : List.of(
+                "周末去南沙么", "今晚去爬山吗", "去爬山吗", "晚上一起去吃火锅么", "待会过去么",
+                "你们一块儿去公园嘛", "去重庆吗", "去世博园吗", "明天过去看展吗",
+                "去" + "山".repeat(10) + "吗")) {
+            assertArrayEquals(text, GO_INTENT, QuickReply.choices(message(text)));
+        }
+    }
+
+    @Test public void rejectsAspectPotentialAndNonMotionCompoundsAsMovementIntent() {
+        for (String text : List.of(
+                "来了吗", "来南沙了吗", "来过南沙吗", "来着吗", "来得及吗", "来不及吗", "来得了么",
+                "去了吗", "去南沙了吗", "去过南沙吗", "去得成吗", "过来了吗", "过去了吗", "过去十年吗",
+                "来源对吗", "来自广州吗", "来电了吗", "来信了吗", "来历清楚吗", "你明天来电吗", "来信吗",
+                "去年买过吗", "去年吗", "去掉了吗", "去掉这个吗", "去重了吗", "去重吗", "去世了吗", "去向清楚吗")) {
+            assertArrayEquals(text, CONFIRMATION, QuickReply.choices(message(text)));
+        }
+        assertArrayEquals(CAPABILITY, QuickReply.choices(message("来回方便吗")));
+        for (String text : List.of("来吃饭了吗", "去吃饭了吗")) {
+            assertArrayEquals(text, MEAL_CHECK, QuickReply.choices(message(text)));
+        }
+    }
+
+    @Test public void rejectsNonDirectAndAmbiguousMovementQuestions() {
+        for (String text : List.of(
+                "他来南沙么", "他明天来吗", "老板来南沙吗", "你不来南沙么", "今天不来吗", "我来南沙吗",
+                "你知道他来南沙吗？", "你问他来南沙么", "你问他，明天来南沙么", "同事说：明天来南沙吗",
+                "你看出来吗", "划得来吗", "文件发过去吗", "这事办得下来吗", "说得过去吗", "他明天过来吗",
+                "来南沙，吃饭吗", "先来南沙，周末去公司吗", "来南沙、公司吗", "来（南沙）吗", "来南 沙吗",
+                "来南沙么，你同意吗", "来南沙告诉我吗", "去" + "山".repeat(11) + "吗",
+                "去南沙远吗", "去南沙安全吗", "来南沙合适吗",
+                "要下雨了吗", "要改吗", "要紧吗", "想起来了吗", "想喝茶吗", "要喝茶吗", "想去爬山吗", "要来南沙吗")) {
+            assertArrayEquals(text, CONFIRMATION, QuickReply.choices(message(text)));
+        }
+        for (String text : List.of("来南沙怎么走吗", "去哪玩吗", "来南沙干嘛", "来南沙么都行", "来南沙吧", "来南沙？")) {
+            assertArrayEquals(text, ORDINARY, QuickReply.choices(message(text)));
+        }
+        assertArrayEquals(TASK_PROGRESS, QuickReply.choices(message("想好了吗")));
+    }
+
+    @Test public void distinguishesCleftQuestionsFromObjectsContainingDe() {
+        for (String text : List.of("来出差的吗", "来旅游的吗", "去南沙的吗", "来找我的吗", "来旅游的么", "去南沙的嘛")) {
+            assertArrayEquals(text, CONFIRMATION, QuickReply.choices(message(text)));
+        }
+        assertArrayEquals(COME_INTENT, QuickReply.choices(message("来我的派对吗")));
+        assertArrayEquals(ORDINARY, QuickReply.choices(message("这个是我的嘛")));
+    }
+
+    @Test public void distinguishesEvaluationQuestionsFromActivityInvitations() {
+        for (String text : List.of(
+                "来南沙好吗", "去南沙好玩吗", "去南沙好吃吗", "去南沙好看吗", "去南沙堵吗", "去南沙贵吗",
+                "去南沙便宜吗", "去南沙冷吗", "去南沙热吗", "去南沙久吗", "去南沙快吗", "去南沙慢吗",
+                "去南沙累吗", "去南沙难吗", "去南沙容易吗", "去南沙人多吗", "去南沙人少吗", "去南沙值吗", "去南沙稳吗")) {
+            assertArrayEquals(text, CONFIRMATION, QuickReply.choices(message(text)));
+        }
+        for (String text : List.of("来南沙玩吗", "来南沙吃饭吗")) {
+            assertArrayEquals(text, COME_INTENT, QuickReply.choices(message(text)));
+        }
+    }
+
+    @Test public void acceptsOnlyPlanOrFutureModalsForExpandedMovementQuestions() {
+        for (String text : List.of("你明天会来南沙吗", "明天打算来南沙吗", "你准备过来南沙吗")) {
+            assertArrayEquals(text, COME_INTENT, QuickReply.choices(message(text)));
+        }
+        assertArrayEquals(GO_INTENT, QuickReply.choices(message("周末准备去爬山吗")));
+        for (String text : List.of("想去爬山吗", "要来南沙吗", "能去爬山吗", "确定来南沙吗", "确认去爬山吗")) {
+            assertArrayEquals(text, CONFIRMATION, QuickReply.choices(message(text)));
+        }
+    }
+
     @Test public void mergesSplitMessagesOnlyWithinSameSenderAndWindow() {
         Person alice = new Person.Builder().setKey("alice").setName("Alice").build();
         Person bob = new Person.Builder().setKey("bob").setName("Bob").build();
@@ -259,11 +336,25 @@ public class QuickReplyTest {
         ), false));
     }
 
-    @Test public void ruleShortCircuitsSemanticMatcher() {
-        QuickReply.Result result = QuickReply.evaluate(List.of(message("你今天有空吗？")), false,
-                (sentence, group) -> { throw new AssertionError("Tier 1 must short-circuit"); });
-        assertEquals(QuickReply.Source.RULE, result.source());
-        assertArrayEquals(PRESENCE, result.choices());
+    @Test public void semanticMatchWinsOverPresenceAndMovementRules() {
+        for (String text : List.of("你今天有空吗？", "来南沙么")) {
+            assertReply(text, (candidate, group) -> {
+                assertEquals(text, candidate);
+                return TRAVEL_PROGRESS;
+            }, QuickReply.Source.SEMANTIC, TRAVEL_PROGRESS);
+        }
+    }
+
+    @Test public void missingSemanticMatchFallsBackToRulesAndOrdinaryReplies() {
+        assertReply("你今天有空吗？", (sentence, group) -> null, QuickReply.Source.RULE, PRESENCE);
+        assertReply("来南沙么", (sentence, group) -> new CharSequence[0], QuickReply.Source.RULE, COME_INTENT);
+        assertReply("今天阳光真好", (sentence, group) -> null, QuickReply.Source.ORDINARY, ORDINARY);
+    }
+
+    @Test public void usesRulesAndOrdinaryRepliesWhenSemanticMatcherIsUnavailable() {
+        assertReply("你今天有空吗？", null, QuickReply.Source.RULE, PRESENCE);
+        assertReply("来南沙么", null, QuickReply.Source.RULE, COME_INTENT);
+        assertReply("今天阳光真好", null, QuickReply.Source.ORDINARY, ORDINARY);
     }
 
     @Test public void semanticPreGateBlocksSensitiveAndOutOfScopeCandidates() {
@@ -274,9 +365,10 @@ public class QuickReplyTest {
                 "转账给同事", "这份合同签字", "今晚不用发了", "我已经做好了", "听说要提前到",
                 "看下 https://example.invalid/status 弄妥了没呀", "同事说。地铁还剩几站",
                 "运行 echo demo", "看下 <html>", "式子 a=b", "截图。内容是 123456")) {
-            assertEquals(text, QuickReply.Source.ORDINARY,
-                    QuickReply.evaluate(List.of(message(text)), false, unexpected).source());
+            assertReply(text, unexpected, QuickReply.Source.ORDINARY, ORDINARY);
         }
+        assertReply("验证码能发我吗？", unexpected, QuickReply.Source.RULE, CONFIRMATION);
+        assertReply("同事说。在吗？", unexpected, QuickReply.Source.RULE, PRESENCE);
     }
 
     @Test public void semanticMatcherGetsTrimmedSentenceWithQuestionMarkAndGroupFlag() {
@@ -293,9 +385,51 @@ public class QuickReplyTest {
     @Test public void bundledSemanticModelSuppliesColloquialSuggestions() {
         QuickReplyModelStore store = new QuickReplyModelStore();
         store.preloadAsync(Runnable::run);
-        QuickReply.Result result = QuickReply.evaluate(List.of(message(SEMANTIC_QUESTION)), false, store);
-        assertEquals(QuickReply.Source.SEMANTIC, result.source());
-        assertArrayEquals(TRAVEL_PROGRESS, result.choices());
+        assertReply(SEMANTIC_QUESTION, store, QuickReply.Source.SEMANTIC, TRAVEL_PROGRESS);
+        assertReply("吃饭了吗？", store, QuickReply.Source.SEMANTIC, MEAL_CHECK);
+        assertReply("身体好点了吗", store, QuickReply.Source.SEMANTIC, new CharSequence[]{"好的，谢谢", "会的", "收到"});
+        assertReply("你觉得这个合适吗", store, QuickReply.Source.SEMANTIC, new CharSequence[]{"好的", "没问题", "我马上看"});
+    }
+
+    @Test public void bundledSemanticModelDistinguishesInvitationsFromOtherMotionQuestions() {
+        QuickReplyModelStore store = new QuickReplyModelStore();
+        store.preloadAsync(Runnable::run);
+        assertReply("来南沙么", store, QuickReply.Source.SEMANTIC, COME_INTENT);
+        assertReply("来南沙吗", store, QuickReply.Source.SEMANTIC, COME_INTENT);
+        assertReply("明天来南沙么", store, QuickReply.Source.SEMANTIC, COME_INTENT);
+        assertReply("来公司吗", store, QuickReply.Source.SEMANTIC, COME_INTENT);
+        assertReply("来公司么", store, QuickReply.Source.SEMANTIC, COME_INTENT);
+        assertReply("周末去爬山吗", store, QuickReply.Source.SEMANTIC, GO_INTENT);
+        for (String text : List.of("来出差的吗", "去南沙好玩吗", "去南沙堵吗", "来南沙了吗", "来公司了吗", "去南沙了吗")) {
+            assertReply(text, store, QuickReply.Source.RULE, CONFIRMATION);
+        }
+    }
+
+    @Test public void bundledSemanticModelLeavesGreetingsAndAlternativeChoicesToRules() {
+        QuickReplyModelStore store = new QuickReplyModelStore();
+        store.preloadAsync(Runnable::run);
+        assertReply("晚安", store, QuickReply.Source.RULE, NIGHT_GREETING);
+        assertReply("早安", store, QuickReply.Source.RULE, MORNING_GREETING);
+        assertReply("早上好", store, QuickReply.Source.RULE, MORNING_GREETING);
+        assertReply("喝茶还是喝咖啡？", store, QuickReply.Source.RULE, new CharSequence[]{"喝茶", "喝咖啡", "都可以"});
+        assertReply("在吗？", store, QuickReply.Source.RULE, PRESENCE);
+        assertReply("到了吗？", store, QuickReply.Source.RULE, TRAVEL_PROGRESS);
+    }
+
+    @Test public void bundledSemanticModelLeavesAcknowledgementsAndHighRiskMessagesOrdinary() {
+        QuickReplyModelStore store = new QuickReplyModelStore();
+        store.preloadAsync(Runnable::run);
+        for (String text : List.of("好的", "收到", "知道了", "明白", "没问题", "嗯嗯", "好哒", "行",
+                "我已经吃过了", "今天不用来了", "我已经到了", "周末打算去公园随便逛逛", "验证码 123456", "帮我转五百块钱")) {
+            assertReply(text, store, QuickReply.Source.ORDINARY, ORDINARY);
+        }
+    }
+
+    private static void assertReply(String text, QuickReply.SemanticMatcher matcher, QuickReply.Source source,
+                                    CharSequence[] choices) {
+        QuickReply.Result result = QuickReply.evaluate(List.of(message(text)), false, matcher);
+        assertEquals(text, source, result.source());
+        assertArrayEquals(text, choices, result.choices());
     }
 
     @Test public void semanticReplyChoicesDefaultToEditingAndCanOptIntoDirectSend() {

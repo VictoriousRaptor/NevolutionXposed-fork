@@ -2,7 +2,7 @@
 
 > **Phase 2A 已实现并通过离线评测与主机单元测试。** 真机 instrumentation、微信运行时加载与 OEM 通知栏交互待验证。
 >
-> Stage 0 在 200 条合成样本上通过。精确意图召回率 **55.0%**（55/100），已接受正例准确率 **93.2%**（55/59），负例误报率 **2.0%**（2/100）。构建时 float 与 INT8 的平均余弦误差为 **4.08e-5**。内置模型采用中文词表上的 PCA-128 + ABTT，含 18,000 个词元、13 个意图和 135 条锚点，原始大小 2,534,792 字节，ZIP 约 **2.34 MB**。NXQR v1 的意图标志位 bit 1 用于 `requiresQuestion`。
+> Stage 0 在 200 条合成样本上通过。精确意图召回率 **56.0%**（56/100），已接受正例准确率 **93.3%**（56/60），计入已接受负例后的精确率 **90.3%**（56/62），负例误报率 **2.0%**（2/100）。构建时 float 与 INT8 的平均／最大余弦误差分别为 **4.02579e-5 / 7.94337e-5**，parity 样本的最大意图分数差为 **0.00265877**。内置模型采用中文词表上的 PCA-128 + ABTT（语气词降权 `0.5`，完成体「了」保留 `0.7` 权重），含 18,000 个词元、17 个意图（含 5 个 Sink）和 179 条锚点，原始大小 2,540,705 字节，ZIP 为 2,342,085 字节。NXQR v1 的意图标志位 bit 1 用于 `requiresQuestion`。
 >
 > 适用基线：NevolutionXposed `3.10.0`（`versionCode 26`，libxposed API 102，`staticScope=true`，`minSdk 26` / `targetSdk 34` / `compileSdk 37.2`）
 > 前序背景：承接「ColorOS 智能快捷回复调研」结论：
@@ -15,10 +15,10 @@
 
 ### 1.1 目标与约束
 
-在 **不自己收集、标注、维护聊天语料** 的前提下，细化「超轻量端侧意图分类 / 检索模型」方案，作为当前 `QuickReply` 规则引擎之后的第二层语义兜底，覆盖规则难以穷举的口语同义表达与隐含意图（例如“地铁还要几站”“那个文档发群里了没”“待会儿有空聊两句吗”），同时满足 NevolutionXposed 的硬约束：
+在 **不自己收集、标注、维护聊天语料** 的前提下，为 `QuickReply` 提供可选的超轻量端侧意图检索。模型就绪时优先识别口语同义表达与隐含意图（例如“地铁还要几站”“那个文档发群里了没”“待会儿有空聊两句吗”），无法判定时交给确定性规则。
 
 1. **零语料维护**：不建设自有标注数据集，不维护训练管线；中文语义知识全部复用开源预训练模型。
-2. **零幻觉、防社死**：不自由生成回复文本，仅将输入映射到人工精选的安全回复短语池，低置信度保守回退 `{"好的", "收到"}`。
+2. **固定回复短语**：语义模型只从预设短语池选取回复，低置信度时交给规则。规则也未命中时提供 `{"好的", "收到"}`。
 3. **适配 libxposed API 102 注入边界**：
    - 运行在 `com.tencent.mm` 主进程通知热路径，不能阻断通知发布或拖垮宿主稳定性；
    - 微信对模块包通常不可见（`3.5.2` 已验证不可依赖微信查询模块包），不能强依赖跨包 `bindService` / `ContentProvider` 唤醒后台进程；
@@ -85,7 +85,7 @@
 ```text
 来信上下文 ──▶ 端侧编码为向量 v ──▶ 与预编码的「意图原型句」向量做点积
                                      ├─ 命中某意图原型（通过双阈值且非反例槽）──▶ 查表输出安全回复短语
-                                     └─ 未达标或命中反例槽（ORDINARY_SINK）  ──▶ 保守回退 {"好的", "收到"}
+                                     └─ 未达标或命中反例槽（ORDINARY_SINK）  ──▶ 回退到 Tier 1 规则
 ```
 
 ---
@@ -96,23 +96,28 @@
 flowchart TD
     A["MessagingBuilder 传入当前轮次 messages + groupChat"] --> B["Tier 0: 检查最后一条消息"]
     B -->|"媒体 / 语音转写 / 空串"| Z["保守回退: ORDINARY {好的, 收到}"]
-    B -->|"可用文本"| C["Tier 1: 现有 QuickReply 确定性规则"]
-    C -->|"命中选择问 / 状态问 / 结构化问句 / 短礼貌寒暄"| R1["输出 RULE 候选词 (点按直发)"]
-    C -->|"未命中 (原逻辑回退 ORDINARY)"| D{"quick_reply_semantic 开关启用\n且语义模型就绪?"}
-    D -->|"否"| Z
+    B -->|"可用文本"| T["提取末句并保留疑问标记"]
+    T --> D{"quick_reply_semantic 开关启用\n且语义模型就绪?"}
+    D -->|"否"| C["Tier 1: 选择问 → 状态问 → 结构化问句 → 礼貌寒暄"]
     D -->|"是"| E["Tier 2 前置门禁: 长度、数字、网址、代码及高风险内容"]
-    E -->|"拦截"| Z
+    E -->|"拦截"| C
     E -->|"放行"| F["Tier 2 语义检索\nPhase 2A: 纯 Java Model2Vec"]
     F --> G["原型匹配、Sink 竞争、双阈值裁决和疑问信号检查"]
-    G -->|"命中反例槽或置信度不足"| Z
+    G -->|"词表覆盖不足、命中 Sink、低分或分差不足、缺疑问信号"| C
     G -->|"高置信度命中意图槽"| R2["输出 SEMANTIC 候选词\n(默认先填入输入框确认，可选直发)"]
+    C -->|"命中"| R1["输出 RULE 候选词 (点按直发)"]
+    C -->|"未命中"| Z
 ```
+
+Tier 1 的结构化问句仍可识别「来／过来／去／过去 + 短地点或活动 + 吗／么／嘛」。例如「来南沙么」在语义关闭或未命中时由规则提供「来」「不来」，地点和活动无需登记。规则内部仍先检查状态问。
+
+内置模型将「来南沙么」「明天来南沙么」判为来邀约，将「周末去爬山吗」判为去邀约。「来公司吗」与完成体 Sink 得分接近，回退后由规则提供「来」「不来」。「喝茶还是喝咖啡？」交给选择问规则抽取原句选项。
 
 ### 3.1 意图原型表设计（声明式配置，约 100 行，免语料维护）
 
 与阶段一 `QuickReply` 互补，Tier 2 重点承接**规则难以写全、但语义高度聚焦**的高频微信通知场景，并显式引入 **`ORDINARY_SINK` 反例吸收槽** 抑制静态词向量的误报：
 
-| 槽位 ID | 类型 | 典型原型锚点（每槽 3–5 句，离线编码） | 映射安全回复短语 |
+| 槽位 ID | 类型 | 典型原型锚点（离线编码） | 回复短语或后续路由 |
 | :--- | :---: | :--- | :--- |
 | `TRAVEL_PROGRESS` | 动作意图 | `到哪了`、`快到了吗`、`还要多久能到`、`已经出发了吗`、`现在在路上吗` | `{"马上到", "在路上了", "刚出发", "稍等一下"}` |
 | `TASK_PROGRESS` | 动作意图 | `弄好了吗`、`改完发我一下`、`进度怎么样`、`文件发了吗`、`大概什么时候好` | `{"好了", "快好了", "马上发", "稍等一下"}` |
@@ -124,27 +129,31 @@ flowchart TD
 | `CARE_GREETING` | 动作意图 | `路上注意安全`、`到家说一声`、`天冷多穿点`、`早点休息别熬夜` | `{"好的，谢谢", "会的", "收到"}` |
 | `THANKS_SOCIAL` | 动作意图 | `太感谢你了`、`多亏有你帮忙`、`帮了大忙`、`辛苦啦` | `{"不客气", "应该的", "小事"}` |
 | `APOLOGY_SOCIAL` | 动作意图 | `真不好意思耽误你了`、`实在抱歉久等了`、`刚看到消息抱歉` | `{"没事", "没关系", "不急"}` |
-| `ORDINARY_SINK_DONE` | **反例吸收槽** | `我已经到了`、`我已经吃过了`、`我刚刚发完了`、`我这边已经搞定了` | *(拦截，回退 `ORDINARY`)* |
-| `ORDINARY_SINK_NEG` | **反例吸收槽** | `不用发了`、`今天不用来了`、`先别管了`、`算了不用麻烦了`、`不用急` | *(拦截，回退 `ORDINARY`)* |
-| `ORDINARY_SINK_CHAT` | **反例吸收槽** | `今天天气真不错`、`哈哈哈太好笑了`、`我先睡了`、`明天再说吧`、`刚下班回家` | *(拦截，回退 `ORDINARY`)* |
+| `COME_INTENT` | 问句意图 | `来么`、`明天来吗`、`来公司么`、`来玩么` | `{"来", "不来"}` |
+| `GO_INTENT` | 问句意图 | `去不去`、`过去吗`、`周末去爬山吗`、`去吃火锅吗` | `{"去", "不去"}` |
+| `ORDINARY_SINK_DONE` | 反例吸收槽 | `我已经到了`、`我已经吃过了`、`我刚刚发完了` | 回退规则 |
+| `ORDINARY_SINK_NEG` | 反例吸收槽 | `不用发了`、`今天不用来了`、`先别管了` | 回退规则 |
+| `ORDINARY_SINK_CHAT` | 反例吸收槽 | `今天天气真不错`、`我先睡了`、`周末打算去公园随便逛逛` | 回退规则 |
+| `ORDINARY_SINK_ACK_GREETING` | 反例吸收槽 | `好的`、`收到`、`知道了`、`晚安`、`早安`、`早上好` | 简短确认回退普通短语，早晚问候由寒暄规则处理 |
+| `ORDINARY_SINK_RULE_QUESTION` | 反例吸收槽 | `喝茶还是喝咖啡`、`来出差的吗`、`去景区好玩吗`、`来这边了吗` | 回退规则，保留选项抽取与问句判断 |
 
 > **设计原则**：
 > 1. 所有候选回复短语均为**人工审核的短小中性表达**，避免带强承诺（如“我马上转钱”“我同意签字”）或强情绪词汇。
-> 2. **反例吸收槽（Sink Competition）** 是静态词向量不靠语料也能控误报的关键：当对方发 `"我已经吃过了"` 时，它与 `ORDINARY_SINK_DONE`（`"我已经吃过了"`）的相似度会显著高于 `MEAL_CHECK`（`"吃过饭了吗"`），从而直接被吸收回退为 `ORDINARY`。
+> 2. **反例吸收槽（Sink Competition）** 与回复意图共同参与排名。例如「我已经吃过了」通常在前置门禁被过滤，其在模型内的相似度也以 `ORDINARY_SINK_DONE` 为最高。
 
 ### 3.2 误报防控的四道硬护栏
 
 针对「点按快捷回复直接发给微信好友」的高社交风险，实施四层叠加护栏：
 
 1. **输入前置过滤（Pre-Gate）**：
-   - Tier 1 未命中时，检查保留问号的末句，长度为 2 至 36 个 UTF-16 单元。媒体占位与 `VoiceNotificationText.PLAIN` 继续使用普通短语。
+   - 语义开关启用且模型就绪时，先检查保留问号的末句，长度为 2 至 36 个 UTF-16 单元。媒体占位与 `VoiceNotificationText.PLAIN` 继续使用普通短语。
    - 纯数字、网址、代码、连续六位数字、验证码及订单号等标识符、财务内容和间接引语均被过滤。对断句前文本检查内容类条件，保留被句点拆开的网址等证据。
-   - 缺少疑问信号且以「我已经」「我刚」「不用」「别再」「算了」等高风险陈述或否定表达开头时，回退为普通短语。
+   - 缺少疑问信号且以「我已经」「我刚」「不用」「别再」「算了」等高风险陈述或否定表达开头时，回退规则。
 2. **反例吸收槽竞争**：将 `ORDINARY_SINK_*` 纳入同一余弦打分池，若 Top-1 落入任意 Sink 槽则直接回退。
 3. **双阈值裁决（Dual-Threshold）**：
    - 绝对相似度门槛采用模型内的意图阈值，私聊默认 `0.38`，群聊默认 `0.43`。
    - 区分度门槛为 `score(top1) - score(top2_different_intent) >= 0.06`。
-   - 行程进度、任务进度、饮食确认和空闲状态四个意图设置 `requiresQuestion`。最高分命中该类意图时还须检测到疑问信号。
+   - 行程进度、任务进度、饮食确认、空闲状态和来／去邀约设置 `requiresQuestion`。最高分命中该类意图时还须检测到疑问信号。
 4. **交互安全门禁（`RemoteInput.setEditChoicesBeforeSending`）**：
    - 现有 `MessagingBuilder.buildReplyAction()` 对规则候选词固定设置 `EDIT_CHOICES_BEFORE_SENDING_DISABLED`（点按直发）。
    - 引入语义层后，将 `QuickReply` 返回结构升级为 `QuickReply.Result(CharSequence[] choices, Source source)`：
@@ -172,8 +181,8 @@ flowchart TD
    - 同步计算 `quick-reply-intents.json` 中每个原型句经同一 Model2Vec 模型编码并 L2 归一化后的向量（与端侧计算路径严格一致，消除离线/在线漂移）。
 4. **INT8 对称按行量化 + 打包为自定义二进制文件 `quick_reply_semantic.nxqr`**：
    - 导出时对每个词向量 $w \in \mathbb{R}^{D}$ 计算 `scale = max(|w|) / 127.0f`，权重存为 `int8[D]`，`scale` 存为 `float32`（每词占 `D + 4` 字节）。
-   - `20,000` 词 × `128` 维：`2.64 MB` 向量表 + `~0.24 MB` UTF-8 词表 ≈ **2.88 MB 未压缩**（若降维至 `D=96` 则约 **2.24 MB 未压缩**；经 APK ZIP 压缩后增量约 **1.5 ~ 2.2 MB**）。
-   - 预编码原型为 135 条，每条占 133 字节（意图 ID、量化比例及 128 维 INT8 权重）。
+   - 内置模型采用 `18,000` 词 × `128` 维，INT8 向量及量化比例共占 2,376,000 字节，其余部分为词表、文件头、意图记录及锚点。
+   - 预编码原型为 179 条，每条占 133 字节（意图 ID、量化比例及 128 维 INT8 权重）。
 
 ### 4.2 二进制格式规范（`NXQR` v1）
 
@@ -222,7 +231,7 @@ Section 4 — Prototype Anchors (A entries):
      $$\mathbf{v}[j] = \sum_{t \in \text{tokens}} (\text{rowScale}_t \cdot q_{t,j})$$
    - 计算 L2 范数并归一化得到单位向量 $\hat{\mathbf{v}}$（若范数接近 0 则直接回退）。
 3. **原型竞争与双阈值裁决**：
-   - 遍历 135 条内置原型锚点，计算点积 $s_a = \hat{\mathbf{v}} \cdot \hat{\mathbf{u}}_a$；
+   - 遍历 179 条内置原型锚点，计算点积 $s_a = \hat{\mathbf{v}} \cdot \hat{\mathbf{u}}_a$；
    - 按 `intentId` 聚合每个意图的最高分（Max-Pooling over anchors per intent，比类中心均值更适合同意图多表达形态）；
    - 找出最高分意图 `best` 与次高分意图 `second`，并列时优先较小的意图 ID。
      - 若 `best.isSink()` → 返回 `null`（吸收为 `ORDINARY`）；
@@ -291,7 +300,7 @@ Section 4 — Prototype Anchors (A entries):
 | `src/main/resources/.../quick_reply_semantic.nxqr` | 新增 | 离线生成的二进制模型文件（ZIP 约 2.34 MB，意图锚点使用合成文本）。 |
 | `src/main/java/.../wechat/QuickReplySemanticModel.java` | 新增 | 纯 Java 无 Android 依赖推理核心：解析 `NXQR`、校验 CRC32、FMM 分词、INT8 向量累加、L2 归一化、原型检索与双阈值裁决。 |
 | `src/main/java/.../wechat/QuickReplyModelStore.java` | 新增 | 懒加载与生命周期管理：后台线程加载内置资源或 `openRemoteFile`，封装失败静默降级、并发安全原子发布与结构化状态日志。 |
-| `src/main/java/.../wechat/QuickReply.java` | 修改 | 1. 保留 `choices(Message)` 与 `choices(List<Message>, boolean)` 向后兼容；<br>2. 新增 `Result(CharSequence[] choices, Source source)` 与 `evaluate(List<Message>, boolean, @Nullable SemanticMatcher)`；<br>3. Tier 1 未命中时，经前置护栏调用 `SemanticMatcher`，失败或低置信度回退 `ORDINARY`。 |
+| `src/main/java/.../wechat/QuickReply.java` | 修改 | `choices(Message)` 和 `choices(List<Message>, boolean)` 继续使用规则。 `evaluate(...)` 经前置门禁先尝试语义匹配，未获得建议时执行 Tier 1 规则，最后回退 `ORDINARY`。 |
 | `src/main/java/.../wechat/MessagingBuilder.java` | 修改 | 1. 调用 `QuickReply.evaluate(...)` 获取 `Result`；<br>2. 在 `buildReplyAction()` 中按 `Source` 控制 `RemoteInput.setEditChoicesBeforeSending(...)`（`SEMANTIC` 默认 `ENABLED` 先确认再发，`RULE` 保持 `DISABLED`）。 |
 | `src/main/java/.../xposed/RemotePreferenceStore.java` | 修改 | 1. 新增 `KEY_QUICK_REPLY_SEMANTIC = "WeChatDecorator.quick_reply_semantic"`（初期默认 `false`，灰度稳定后可评估默认开启）与可选 `KEY_QUICK_REPLY_SEMANTIC_DIRECT_SEND`（默认 `false`）；<br>2. `CURRENT_SCHEMA_VERSION` 从 `16` 递增至 `17`，补齐迁移单测；<br>3. `StartupFlags` 暴露 `quickReplySemantic()`，关闭时完全跳过模型加载。 |
 | `res/xml/main_preference.xml` 与中英文 `strings.xml` | 修改 | 增加「语义快捷回复（实验性）」与「语义建议点按直接发送」开关，提示修改后重启微信进程。 |
@@ -306,11 +315,11 @@ Section 4 — Prototype Anchors (A entries):
 
 | 指标 | Phase 2A（纯 Java Model2Vec） | Phase 2B（LiteRT `bge-small-zh-v1.5` INT8） |
 | :--- | :--- | :--- |
-| **主 APK 体积增量** | `+1.5 ~ 2.1 MB`（含内置模型） | 运行时 `+2.0 ~ 2.5 MB`（`arm64-v8a`）；模型 ~25 MB 按需外置下载 |
+| **模型及运行时打包大小** | 内置模型 ZIP 约 `2.34 MB` | 运行时 `+2.0 ~ 2.5 MB`（`arm64-v8a`）；模型 ~25 MB 按需外置下载 |
 | **冷启动加载耗时** | `15 ~ 40 ms`（后台线程懒加载，不阻塞 `Application.onCreate` 与首条通知） | `80 ~ 180 ms`（`mmap` + XNNPACK 初始化，后台线程按需加载） |
 | **单条消息推理耗时** | `< 0.5 ms`（同步热路径可接受，上限保护 `< 2 ms`） | `10 ~ 25 ms`（旗舰）/ `30 ~ 60 ms`（中端），走异步静默刷新 |
 | **内存占用（PSS/RSS）** | 约 `3 ~ 6 MB`（紧凑原始数组存储 `byte[]` + `float[]`；开关关闭时 `0 B`） | 活跃期约 `45 ~ 65 MB`；空闲 3 分钟卸载后降至 `< 1 MB` |
-| **对现有规则链路影响** | 零影响：Tier 1 命中直接短路返回；模型未加载完成时透明回退 `ORDINARY` | 同左 |
+| **对现有规则链路影响** | 模型就绪时语义优先。语义关闭、模型不可用或匹配失败时走 Tier 1 规则 | 计划按本节上方的 Phase 2B 异步刷新流程执行 |
 
 ### 7.2 隐私与日志脱敏红线
 
@@ -350,7 +359,7 @@ Section 4 — Prototype Anchors (A entries):
 
 1. **第一层（主机 JVM 单元测试）**：
    - `QuickReplySemanticModelTest`：二进制头/CRC32 损坏容错、FMM 分词边界、INT8 反量化精度误差（对比 Python 浮点参考向量余弦误差 `< 1e-2`）、Sink 竞争拦截、双阈值边界、群聊加严阈值、OOV 回退。
-   - `QuickReplyTest`：确认 Tier 1 全部既有断言 100% 回归通过；验证 Tier 1 短路优先、Tier 2 兜底与 `Source.RULE` / `Source.SEMANTIC` 分流。
+   - `QuickReplyTest` 覆盖语义优先、前置门禁和匹配失败时的规则回退、内置模型的来／去邀约与 Sink，以及三种 `Source` 对应的回复动作编辑模式。
    - `RemotePreferenceStoreTest` & `MainHookStartupGateTest`：schema 16 → 17 迁移、新开关默认值与关闭态零加载验证。
    - `MessagingBuilder` Robolectric 测试：验证 `Source.SEMANTIC` 默认启用 `EDIT_CHOICES_BEFORE_SENDING_ENABLED`，开启直发开关后切换为 `DISABLED`。
 2. **第二层（框架 instrumentation 回归）**：

@@ -38,10 +38,13 @@ VOCAB_TOKEN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{1,4}|[a-z]{1,4}")
 
 FLAG_IS_SINK = 1
 FLAG_REQUIRES_QUESTION = 2
-FILLER_TOKENS = frozenset("的了呀啊啦嘛哈哟咯呗呢吧吗么这那儿个一你我他她它咱着过得地都也就很还又")
+# Keep aspect particle 了 stronger than empty fillers so 来公司吗 separates from 来公司了吗.
+FILLER_TOKENS = frozenset("的呀啊啦嘛哈哟咯呗呢吧吗么这那儿个一你我他她它咱着过得地都也就很还又")
+ASPECT_TOKENS = frozenset("了")
 ABTT_DROP_COMPONENTS = 5
 WHITEN_POWER = 0.5
 FILLER_DAMPING = 0.5
+ASPECT_DAMPING = 0.7
 MAX_SEMANTIC_LENGTH = 36
 
 URL = re.compile(r"(?:https?://|www\.|[a-z0-9-]+\.invalid\b)", re.ASCII)
@@ -69,6 +72,8 @@ PARITY_TEXTS = (
     "帮忙瞧瞧图例顺眼不", "一会儿大厅碰头哈", "临走记着关灯哈",
     "睡得踏实些了没", "幸亏有你搭把手", "让你多等了，对不住呀",
     "我刚把稿发出去了", "今天不必再跑一趟", "她说自己已经吃饱了",
+    "明早来市区吗", "今天下午去看展吗", "早安呀", "要坐车还是步行",
+    "表格快整理好了没", "你觉得这个标题合适吗", "周末想去湖边随便走走",
 )
 
 Vector = tuple[float, ...]
@@ -403,7 +408,12 @@ def distill_vectors(teacher: str, vocab: list[str], dim: int, sif: float) -> dic
     projected = (centered @ components.T) * (sv ** (WHITEN_POWER - 1.0))[None, :]
     projected = projected / np.maximum(np.linalg.norm(projected, axis=1, keepdims=True), 1e-12)
     weights = np.array(
-        [FILLER_DAMPING if token in FILLER_TOKENS else 1.0 for token in vocab],
+        [
+            FILLER_DAMPING if token in FILLER_TOKENS
+            else ASPECT_DAMPING if token in ASPECT_TOKENS
+            else 1.0
+            for token in vocab
+        ],
         dtype=np.float64,
     )
     weighted = (projected * weights[:, None]).astype(np.float32)

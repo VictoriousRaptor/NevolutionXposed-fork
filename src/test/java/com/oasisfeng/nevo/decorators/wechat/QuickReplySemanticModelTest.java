@@ -110,8 +110,8 @@ public class QuickReplySemanticModelTest {
         QuickReplySemanticModel model = bundledModel();
         assertEquals(18_000, model.vocabCount());
         assertEquals(128, model.dim());
-        assertEquals(13, model.intentCount());
-        assertEquals(135, model.anchorCount());
+        assertEquals(17, model.intentCount());
+        assertEquals(179, model.anchorCount());
         JSONObject fixture;
         try (InputStream stream = getClass().getResourceAsStream("quick_reply_semantic_parity.json")) {
             assertNotNull(stream);
@@ -119,7 +119,7 @@ public class QuickReplySemanticModelTest {
         }
         assertEquals(model.dim(), fixture.getInt("dim"));
         JSONArray samples = fixture.getJSONArray("samples");
-        assertEquals(13, samples.length());
+        assertEquals(20, samples.length());
         for (int i = 0; i < samples.length(); i++) {
             JSONObject sample = samples.getJSONObject(i);
             String text = sample.getString("text");
@@ -180,6 +180,15 @@ public class QuickReplySemanticModelTest {
                 correct / (double) positives.length() >= 0.55);
         assertTrue("semantic false positives: " + falsePositives + "/" + negatives.length(),
                 falsePositives / (double) negatives.length() <= 0.02);
+    }
+
+    @Test public void benchmarkPositivesRemainOutsideTierOneRules() throws Exception {
+        JSONObject benchmark = new JSONObject(Files.readString(Path.of("tools/quick-reply-benchmark.json")));
+        JSONArray positives = benchmark.getJSONArray("positives");
+        for (int i = 0; i < positives.length(); i++) {
+            assertEquals("positive sample " + i, QuickReply.Source.ORDINARY,
+                    evaluate(positives.getJSONObject(i), null).source());
+        }
     }
 
     private static QuickReply.Result evaluate(JSONObject sample, QuickReply.SemanticMatcher matcher) throws Exception {
