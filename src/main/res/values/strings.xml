@@ -22,7 +22,7 @@
 	<string name="decorator_wechat_quick_reply_semantic_title">Semantic quick replies (experimental)</string>
 	<string name="decorator_wechat_quick_reply_semantic_description">Match colloquial Chinese messages offline on this device. On Android 10 and later, suggestions fill the reply box for review and editing by default. Restart the WeChat process after changing this setting.</string>
 	<string name="decorator_wechat_quick_reply_clawbot_title">ClawBot command confirmations</string>
-	<string name="decorator_wechat_quick_reply_clawbot_description">Show approval and denial options in ClawBot notifications only when the latest message matches a keyword. Restart the WeChat process after changing this setting.</string>
+	<string name="decorator_wechat_quick_reply_clawbot_description">Show approval and denial options when any unread ClawBot message in the current round matches a keyword. Restart the WeChat process after changing this setting.</string>
 	<string name="decorator_wechat_quick_reply_clawbot_keywords_title">ClawBot confirmation keywords</string>
 	<string name="decorator_wechat_quick_reply_clawbot_keywords_description">Enter one keyword per line. Save an empty list to hide all ClawBot suggestions. Restart the WeChat process after changing keywords.</string>
 	<string name="decorator_wechat_quick_reply_clawbot_keywords_hint">One keyword per line</string>

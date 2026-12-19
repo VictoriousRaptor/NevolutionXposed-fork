@@ -203,12 +203,14 @@ final class QuickReply {
     }
 
     @Nullable static Result clawBotChoices(@Nullable List<Message> messages, List<String> keywords) {
-        if (messages == null || messages.isEmpty() || keywords.isEmpty()) return null;
-        String text = plainText(messages.get(messages.size() - 1));
-        if (text == null) return null;
-        String folded = text.toLowerCase(Locale.ROOT);
-        for (String keyword : keywords)
-            if (folded.contains(keyword.toLowerCase(Locale.ROOT))) return CLAWBOT_RESULT;
+        if (messages == null || keywords.isEmpty()) return null;
+        for (Message message : messages) {
+            String text = plainText(message);
+            if (text == null) continue;
+            String folded = text.toLowerCase(Locale.ROOT);
+            for (String keyword : keywords)
+                if (folded.contains(keyword.toLowerCase(Locale.ROOT))) return CLAWBOT_RESULT;
+        }
         return null;
     }
 

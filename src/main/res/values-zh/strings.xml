@@ -36,7 +36,7 @@
 	<string name="decorator_wechat_quick_reply_semantic_title">语义快捷回复（实验性）</string>
 	<string name="decorator_wechat_quick_reply_semantic_description">在设备上离线匹配中文口语消息。Android 10 及以上默认先将语义建议填入回复框，可编辑后发送。修改后需要重启微信进程。</string>
 	<string name="decorator_wechat_quick_reply_clawbot_title">ClawBot 命令确认</string>
-	<string name="decorator_wechat_quick_reply_clawbot_description">ClawBot 的最新消息匹配关键词时显示批准和拒绝选项。修改后需要重启微信进程。</string>
+	<string name="decorator_wechat_quick_reply_clawbot_description">ClawBot 当前未读轮次中任一消息匹配关键词时显示批准和拒绝选项。修改后需要重启微信进程。</string>
 	<string name="decorator_wechat_quick_reply_clawbot_keywords_title">ClawBot 确认关键词</string>
 	<string name="decorator_wechat_quick_reply_clawbot_keywords_description">每行填写一个关键词。清空并保存可隐藏所有 ClawBot 快捷回复。修改后需要重启微信进程。</string>
 	<string name="decorator_wechat_quick_reply_clawbot_keywords_hint">每行一个关键词</string>

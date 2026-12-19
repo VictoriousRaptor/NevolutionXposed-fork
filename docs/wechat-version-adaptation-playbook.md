@@ -20,7 +20,7 @@
 ## 通知栏快捷回复
 
 - 当前配置为 schema 18。`WeChatDecorator.quick_reply_semantic`、`WeChatDecorator.quick_reply_clawbot` 和 `WeChatDecorator.quick_reply_semantic_direct_send` 均默认关闭。启用通知增强及快捷回复，且语义或 ClawBot 选项至少开启一项时，设置页可编辑直发开关。修改后重启微信进程。`StartupFlags.quickReplySemantic()` 及 `WeChatDecorator.Local.onCreate` 的模型预加载仅依赖通知增强、快捷回复和语义层同时开启。
-- ClawBot 过滤按 talker 的 `@weclaw` 后缀判定。启用后，`MessagingBuilder` 仅检查最新消息的完整纯文本，按 `Locale.ROOT` 不区分大小写匹配任一关键词子串，命中时提供 `/approve`、`/approve session`、`/deny`（`Source.CLAWBOT`）。多行命令提示保留全文，媒体占位、带 MIME 类型的媒体和语音转写视为无纯文本。无匹配时隐藏所有候选并保留手动回复。关闭 ClawBot 过滤或尚未解析到该后缀时，使用原有快捷回复流程。
+- ClawBot 过滤按 talker 的 `@weclaw` 后缀判定。启用后，`QuickReply.clawBotChoices(...)` 逐条检查 `NotificationMessages.rebuild()` 返回的当前未读轮次，其中已排除结束轮次、本人回复和已撤回消息。按 `Locale.ROOT` 在每条消息的完整纯文本中不区分大小写匹配任一关键词子串，命中时提供 `/approve`、`/approve session`、`/deny`（`Source.CLAWBOT`）。多行命令提示保留全文，媒体占位、带 MIME 类型的媒体和语音转写视为无纯文本。无匹配时隐藏所有候选并保留手动回复。关闭 ClawBot 过滤或尚未解析到该后缀时，使用原有快捷回复流程。
 - `WeChatDecorator.quick_reply_clawbot_keywords` 按 CRLF、LF 或 CR 分行，去掉行首尾空白和空行。同步按有效本地字符串、有效远端字符串、内置默认关键词「想要运行一条需要你确认的命令」的顺序取值。清空保存后匹配不到任何消息。错误存储类型按缺失处理。
 - `WeChatDecorator.hide_service_account_reply` 默认关闭，仅依赖通知增强。`TYPE_BOT`、保存的 `TYPE_BOT` 分类证据或 talker 的 `gh_` 前缀任一命中即视为公众号，因此撤回类型覆盖后仍可识别。启用时跳过原生、已存、动作兜底和合成回复，移除现有自由文本回复动作并按原顺序保留其他操作。身份未知时沿用原生回复意图解析，供后续通知使用。以上设置在微信进程内处理已进入装饰链路的通知，沿用既有版本匹配、签名校验与合成回复的保守回退。
 - `NotificationMessages.rebuild()` 生成当前轮次，`MessagingBuilder` 将消息和群聊标记传入 `QuickReply.evaluate(...)`。媒体、语音转写或空白来信使用 Tier 0 普通短语。同发送者两分钟内的纯问号续句或「还是」拆句可与紧邻的前一条纯文本合并，再一次提取末句及疑问标记。语义开关启用且模型就绪时先尝试 Tier 2，命中即返回 `Source.SEMANTIC`。语义无法判定、关闭或模型不可用时，Tier 1 依次尝试选择问动态抽取、状态问、结构化问句及礼貌寒暄，命中返回 `Source.RULE`，否则返回 `Source.ORDINARY` 的「好的」「收到」。
@@ -32,7 +32,7 @@
 - 快捷短语适用于 Android 9 起可回复的通知。现有原生回复按可用性判定，合成回复仍由 `WeChatReplyProfile` 校验版本与完整签名。Android 10 起，语义和 ClawBot 候选默认设置 `EDIT_CHOICES_BEFORE_SENDING_ENABLED`，点按先填入回复框。规则、普通短语以及启用共享直发开关的语义和 ClawBot 候选使用 `EDIT_CHOICES_BEFORE_SENDING_DISABLED`。已存卡片在撤回等重建场景中重新计算候选，包括从有候选切换为无候选及反向切换。提交沿用原有读/回显流程，完成后收起快捷短语，后续来信恢复候选。快捷回复关闭时，仍允许手动回复符合回复条件的会话。
 - `WeChat.QuickReply` 启动时记录一条脱敏的 `stage=semantic_ready`（格式、来源、词表、维度、意图数及加载耗时）或 `stage=semantic_unavailable`（固定原因）。Debug 评估日志仅含群聊标记、命中及 Sink 状态、意图 ID、分数与分差分桶和耗时。派发诊断沿用 `NX_REPLY`。日志排除消息、词元、候选词、联系人及 talker。
 - 离线 Python 评测和主机单元测试覆盖模型解析、合成基准、语义优先和规则回退、配置迁移、后台加载及 Robolectric 的回复动作编辑模式。真机 instrumentation、微信进程的模型加载日志、OEM 通知栏编辑与实际消息收发仍待验证。
-- 新开关的回归场景包括多行 ClawBot 命令、默认与清空关键词、大小写匹配、媒体与语音排除、好友及群聊隔离、Android 10 起的编辑与直发、撤回重建时双向更新候选、公众号撤回时保持隐藏、零剩余动作和原生身份解析。真机验收需分别检查手动回复、ClawBot 选项点按行为和公众号其他动作。
+- 新开关的回归场景包括多行 ClawBot 命令、默认与清空关键词、大小写匹配、媒体与语音排除、好友及群聊隔离、Android 10 起的编辑与直发、撤回重建时更新候选、公众号撤回时保持隐藏、零剩余动作和原生身份解析。同一轮次内，命中关键词后收到续条或媒体仍保留候选。撤回最后一条命中消息或结束轮次后，仅依据仍在当前轮次内的消息匹配。真机验收需分别检查手动回复、ClawBot 选项点按行为和公众号其他动作。
 
 ## 微信 8.0.80 的 ClawBot 转发
 

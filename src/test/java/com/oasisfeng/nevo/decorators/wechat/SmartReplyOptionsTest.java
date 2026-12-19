@@ -55,16 +55,16 @@ public class SmartReplyOptionsTest {
                 ClawBotQuickReplyPolicy.parseKeywords(" One \r\n\t Two \n\rThree\r\t\nFour \r\n"));
     }
 
-    @Test public void matchesFullLatestPlainTextWithRootLocaleAndDedicatedSource() {
+    @Test public void matchesFullPlainTextWithRootLocaleAndDedicatedSource() {
         Locale previous = Locale.getDefault();
         try {
             Locale.setDefault(Locale.forLanguageTag("tr-TR"));
             QuickReply.Result result = QuickReply.clawBotChoices(
-                    List.of(message("Pending: REQUIRES CONFIRMATION.\n`echo {sample}`\nReview the command.", 1)),
+                    List.of(message("Pending: REQUIRES CONFIRMATION.\n`echo {sample}`\nReview the command.", 1),
+                            message("…continued", 2)),
                     ClawBotQuickReplyPolicy.parseKeywords(" \r\nunrelated\n  requires confirmation \r"));
             assertEquals(QuickReply.Source.CLAWBOT, result.source());
             assertArrayEquals(COMMANDS, result.choices());
-            assertNull(QuickReply.clawBotChoices(List.of(message(PROMPT, 1), message(QUESTION, 2)), List.of(PROMPT)));
             assertNull(QuickReply.clawBotChoices(List.of(), List.of(PROMPT)));
         } finally {
             Locale.setDefault(previous);
@@ -77,6 +77,13 @@ public class SmartReplyOptionsTest {
         voice.getExtras().putBoolean(VoiceNotificationText.PLAIN, true);
         for (MessagingStyle.Message message : List.of(data, voice, message("[图片]", 1), message(" \n", 1)))
             assertNull(QuickReply.clawBotChoices(List.of(message), List.of(PROMPT, "图片")));
+        assertNull(QuickReply.clawBotChoices(List.of(data, message("[图片]", 2), voice), List.of(PROMPT, "图片")));
+    }
+
+    @Test public void roundWithoutAMatchingPlainTextMessageHasNoChoices() {
+        assertNull(QuickReply.clawBotChoices(List.of(message(QUESTION, 1), message("…continued", 2)), List.of(PROMPT)));
+        assertNull(QuickReply.clawBotChoices(List.of(message("requires ", 1), message("confirmation", 2)),
+                List.of("requires confirmation")));
     }
 
     @Test public void clawBotNativeActionUsesSharedDirectSendAndKeepsManualInput() {
@@ -177,7 +184,28 @@ public class SmartReplyOptionsTest {
         }
     }
 
-    @Test public void storedClawBotChoicesDisappearAndReturnAsLatestMessagesAreRecalled() {
+    @Test public void earlierClawBotPromptStillOffersChoicesAfterContinuationOrImage() {
+        MessagingBuilder builder = builder(true, true, null, false, false);
+        try {
+            Conversation conv = conversation(CLAWBOT, Conversation.TYPE_DIRECT_MESSAGE);
+            Notification first = notification(PROMPT, true);
+            MessagingStyle firstStyle = builder.buildConversation(conv, 1, first, List.of());
+            NotificationMessages.stamp(conv, first);
+            NotificationMessages.flatIntoExtras(firstStyle, first.extras);
+
+            for (String text : List.of("…continued", "[图片]")) {
+                Notification latest = notification(text, true);
+                MessagingStyle style = builder.buildConversation(conv, 1, latest, List.of(first));
+                assertEquals(2, style.getMessages().size());
+                assertEquals(text, style.getMessages().get(1).getText().toString());
+                assertArrayEquals(COMMANDS, input(latest).getChoices());
+            }
+        } finally {
+            builder.close();
+        }
+    }
+
+    @Test public void recallingLastMatchingMessageInStoredRoundRemovesChoicesButKeepsManualReply() {
         MessagingBuilder builder = builder(true, true, null, false, false);
         try {
             Conversation conv = conversation(CLAWBOT, Conversation.TYPE_DIRECT_MESSAGE);
@@ -185,22 +213,48 @@ public class SmartReplyOptionsTest {
             NotificationMessages.flatIntoExtras(new MessagingStyle("Self").addMessage(message(PROMPT, 1))
                     .addMessage(message(QUESTION, 2)).addMessage(message(PROMPT, 3)), card.extras);
             PendingIntent target = card.actions[0].actionIntent;
+            assertNull(input(card).getChoices());
             builder.buildConversation(conv, 1, card, List.of());
             assertArrayEquals(COMMANDS, input(card).getChoices());
             assertEquals(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_ENABLED, input(card).getEditChoicesBeforeSending());
 
             NotificationMessages.markRecall(card, 3);
-            builder.buildConversation(conv, 1, card, List.of());
+            MessagingStyle remaining = builder.buildConversation(conv, 1, card, List.of());
+            assertEquals(2, remaining.getMessages().size());
+            assertEquals(QUESTION, remaining.getMessages().get(1).getText().toString());
+            assertArrayEquals(COMMANDS, input(card).getChoices());
+            assertEquals(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_ENABLED, input(card).getEditChoicesBeforeSending());
+
+            NotificationMessages.markRecall(card, 1);
+            remaining = builder.buildConversation(conv, 1, card, List.of());
+            assertEquals(1, remaining.getMessages().size());
+            assertEquals(QUESTION, remaining.getMessages().get(0).getText().toString());
             assertNull(input(card).getChoices());
             assertEquals(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_AUTO, input(card).getEditChoicesBeforeSending());
             assertTrue(input(card).getAllowFreeFormInput());
             assertEquals(target, card.actions[0].actionIntent);
+        } finally {
+            builder.close();
+        }
+    }
 
-            NotificationMessages.markRecall(card, 2);
-            builder.buildConversation(conv, 1, card, List.of());
-            assertArrayEquals(COMMANDS, input(card).getChoices());
-            assertEquals(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_ENABLED, input(card).getEditChoicesBeforeSending());
-            assertEquals(target, card.actions[0].actionIntent);
+    @Test public void endingRoundPreventsOldClawBotPromptFromOfferingChoicesInNextRound() {
+        MessagingBuilder builder = builder(true, true, null, false, false);
+        try {
+            Conversation conv = conversation(CLAWBOT, Conversation.TYPE_DIRECT_MESSAGE);
+            Notification first = notification(PROMPT, true);
+            MessagingStyle firstStyle = builder.buildConversation(conv, 1, first, List.of());
+            NotificationMessages.stamp(conv, first);
+            NotificationMessages.flatIntoExtras(firstStyle, first.extras);
+            assertArrayEquals(COMMANDS, input(first).getChoices());
+            assertTrue(conv.round.end(first.extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN)));
+
+            Notification next = notification(QUESTION, true);
+            MessagingStyle nextStyle = builder.buildConversation(conv, 1, next, List.of(first));
+            assertEquals(1, nextStyle.getMessages().size());
+            assertEquals(QUESTION, nextStyle.getMessages().get(0).getText().toString());
+            assertNull(input(next).getChoices());
+            assertTrue(input(next).getAllowFreeFormInput());
         } finally {
             builder.close();
         }
