@@ -89,7 +89,8 @@ class MessagingBuilder {
 			if (nativeReply != null && conversation.key == null) resolveNativeReplyTalker(conversation, nativeReply);
 		}
 		final List<Message> messages = NotificationMessages.rebuild(conversation, n, archive);
-		if (chat) configureReplyAction(conversation, id, n, car, messages);
+		if (chat || mHideServiceAccountReply && isServiceAccount(conversation))
+			configureReplyAction(conversation, id, n, car, messages);
 		final MessagingStyle messaging = new MessagingStyle(selfUser());
 		for (Message message : messages) messaging.addMessage(message);
 		return messaging;
@@ -108,11 +109,15 @@ class MessagingBuilder {
 
 	private void configureReplyAction(final Conversation conversation, final int id, final Notification n,
 			@Nullable final CarExtender.UnreadConversation car, final List<Message> messages) {
+		if (mHideServiceAccountReply && isServiceAccount(conversation)) {
+			replaceReplyAction(n, null);
+			return;
+		}
 		final PendingIntent nativeReply = car == null ? null : car.getReplyPendingIntent();
 		final Action reply;
 		if (nativeReply != null) {
 			final RemoteInput source = car.getRemoteInput();
-			reply = buildNativeReplyAction(id, nativeReply, source, quickReplyResult(conversation, messages));
+			reply = buildNativeReplyAction(conversation, id, nativeReply, source, messages);
 			if (source == null)
 				logReply("action_native_fallback", "notificationId=" + id + " resultKey=" + DEFAULT_AUTO_REPLY_RESULT_KEY);
 		} else if (n.extras.getBoolean(NotificationMessages.STORED)) {
@@ -121,9 +126,11 @@ class MessagingBuilder {
 			final RemoteInput input = findFreeFormRemoteInput(stored);
 			if (input == null) return;
 			final QuickReply.Result result = quickReplyResult(conversation, messages);
+			final boolean allowGeneratedReplies = allowGeneratedReplies(conversation);
 			if (Arrays.equals(input.getChoices(), result == null ? null : result.choices())
-					&& (SDK_INT < Q || input.getEditChoicesBeforeSending() == editChoicesMode(result))) return;
-			reply = buildReplyAction(stored.actionIntent, input.getResultKey(), input.getExtras(), result);
+					&& (SDK_INT < Q || input.getEditChoicesBeforeSending() == editChoicesMode(result))
+					&& stored.getAllowGeneratedReplies() == allowGeneratedReplies) return;
+			reply = buildReplyAction(stored.actionIntent, input.getResultKey(), input.getExtras(), result, allowGeneratedReplies);
 		} else {
 			final Action fromActions = replyFromActions(conversation, id, n.actions, messages);
 			reply = fromActions != null ? fromActions
@@ -134,14 +141,32 @@ class MessagingBuilder {
 				+ " nativeReply=" + (nativeReply != null));
 	}
 
+	private static boolean isServiceAccount(Conversation conversation) {
+		final String key = conversation.key;
+		return conversation.getType() == Conversation.TYPE_BOT
+				|| (conversation.typeEvidence != null && conversation.typeEvidence.type == Conversation.TYPE_BOT)
+				|| (key != null && key.startsWith("gh_"));
+	}
+
+	private boolean isFilteredClawBot(final Conversation conversation) {
+		final String key = conversation.key;
+		return mClawBotKeywords != null && key != null && key.endsWith("@weclaw");
+	}
+
 	@Nullable private QuickReply.Result quickReplyResult(final Conversation conversation, @Nullable final List<Message> messages) {
-		return mQuickReplyEnabled && SDK_INT >= P
-				? QuickReply.evaluate(messages, conversation.isGroupChat(), mSemanticMatcher) : null;
+		if (!mQuickReplyEnabled || SDK_INT < P) return null;
+		if (isFilteredClawBot(conversation)) return QuickReply.clawBotChoices(messages, mClawBotKeywords);
+		return QuickReply.evaluate(messages, conversation.isGroupChat(), mSemanticMatcher);
+	}
+
+	private boolean allowGeneratedReplies(final Conversation conversation) {
+		return mQuickReplyEnabled && !isFilteredClawBot(conversation);
 	}
 
 	private int editChoicesMode(@Nullable QuickReply.Result result) {
 		if (result == null) return RemoteInput.EDIT_CHOICES_BEFORE_SENDING_AUTO;
-		return result.source() == QuickReply.Source.SEMANTIC && !mSemanticDirectSend
+		return (result.source() == QuickReply.Source.SEMANTIC || result.source() == QuickReply.Source.CLAWBOT)
+				&& !mSemanticDirectSend
 				? RemoteInput.EDIT_CHOICES_BEFORE_SENDING_ENABLED : RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED;
 	}
 
@@ -151,7 +176,7 @@ class MessagingBuilder {
 	}
 
 	@Nullable private static RemoteInput findFreeFormRemoteInput(final @Nullable Action action) {
-		if (action == null || action.actionIntent == null) return null;
+		if (action == null) return null;
 		final RemoteInput[] inputs = action.getRemoteInputs();
 		if (inputs == null) return null;
 		for (final RemoteInput input : inputs)
@@ -161,7 +186,7 @@ class MessagingBuilder {
 
 	@Nullable private static Action findReplyAction(@Nullable final Action[] actions) {
 		if (actions != null) for (final Action action : actions)
-			if (findFreeFormRemoteInput(action) != null) return action;
+			if (action != null && action.actionIntent != null && findFreeFormRemoteInput(action) != null) return action;
 		return null;
 	}
 
@@ -170,23 +195,23 @@ class MessagingBuilder {
 		final Action action = findReplyAction(actions);
 		if (action != null) {
 			if (BuildConfig.DEBUG) Log.d(TAG, "Found reply action via notification actions fallback");
-			return buildNativeReplyAction(id, action.actionIntent, findFreeFormRemoteInput(action),
-					quickReplyResult(conversation, messages));
+			return buildNativeReplyAction(conversation, id, action.actionIntent, findFreeFormRemoteInput(action), messages);
 		}
 		if (BuildConfig.DEBUG) Log.d(TAG, "No reply action found in notification actions");
 		return null;
 	}
 
 	/** Keep the native target even when CarExtender omits its RemoteInput descriptor. */
-	private Action buildNativeReplyAction(int id, PendingIntent target, @Nullable RemoteInput source,
-			@Nullable QuickReply.Result result) {
+	private Action buildNativeReplyAction(Conversation conversation, int id, PendingIntent target,
+			@Nullable RemoteInput source, List<Message> messages) {
 		final String resultKey = source == null ? DEFAULT_AUTO_REPLY_RESULT_KEY : source.getResultKey();
 		return buildReplyAction(proxyDirectReply(id, target, resultKey), resultKey,
-				source == null ? null : source.getExtras(), result);
+				source == null ? null : source.getExtras(), quickReplyResult(conversation, messages),
+				allowGeneratedReplies(conversation));
 	}
 
 	private Action buildReplyAction(PendingIntent target, String resultKey,
-			@Nullable Bundle extras, @Nullable QuickReply.Result result) {
+			@Nullable Bundle extras, @Nullable QuickReply.Result result, boolean allowGeneratedReplies) {
 		RemoteInput.Builder input = new RemoteInput.Builder(resultKey).setAllowFreeFormInput(true).setLabel(REPLY_LABEL);
 		if (extras != null) input.addExtras(extras);
 		if (result != null) {
@@ -194,7 +219,7 @@ class MessagingBuilder {
 			if (SDK_INT >= Q) input.setEditChoicesBeforeSending(editChoicesMode(result));
 		}
 		Action.Builder action = new Action.Builder(null, REPLY_LABEL, target).addRemoteInput(input.build())
-				.setAllowGeneratedReplies(true);
+				.setAllowGeneratedReplies(allowGeneratedReplies);
 		if (SDK_INT >= P) action.setSemanticAction(Action.SEMANTIC_ACTION_REPLY);
 		return action.build();
 	}
@@ -207,15 +232,17 @@ class MessagingBuilder {
 		return PendingIntent.getBroadcast(mContext, 0, proxy.setPackage(mContext.getPackageName()), pendingIntentFlags());
 	}
 
-	/** Replace deliverable text replies while retaining every other native operation in order. */
-	private static void replaceReplyAction(final Notification n, final Action replyAction) {
+	/** Replace deliverable text replies or strip all free-form replies, preserving other actions in order. */
+	private static void replaceReplyAction(final Notification n, @Nullable final Action replyAction) {
 		final Action[] existing = n.actions;
 		final List<Action> merged = new ArrayList<>();
 		if (existing != null) for (final Action action : existing) {
-			if (findFreeFormRemoteInput(action) == null) merged.add(action);
+			if (findFreeFormRemoteInput(action) == null || (replyAction != null && action.actionIntent == null))
+				merged.add(action);
 		}
-		merged.add(replyAction);
-		setActions(n, merged.toArray(new Action[0]));
+		if (replyAction != null) merged.add(replyAction);
+		if (replyAction != null || (existing != null && merged.size() != existing.length))
+			setActions(n, merged.toArray(new Action[0]));
 	}
 
 	private final Set<String> mPendingReplies = new java.util.HashSet<>();
@@ -313,11 +340,19 @@ class MessagingBuilder {
 
 	MessagingBuilder(final Context context, final Controller controller, final boolean quickReplyEnabled,
 			@Nullable final QuickReply.SemanticMatcher semanticMatcher, final boolean semanticDirectSend) {
+		this(context, controller, quickReplyEnabled, semanticMatcher, semanticDirectSend, false, null, false);
+	}
+
+	MessagingBuilder(final Context context, final Controller controller, final boolean quickReplyEnabled,
+			@Nullable final QuickReply.SemanticMatcher semanticMatcher, final boolean semanticDirectSend,
+			final boolean quickReplyClawBot, @Nullable final String clawBotKeywords, final boolean hideServiceAccountReply) {
 		mContext = context;
 		mController = controller;
 		mQuickReplyEnabled = quickReplyEnabled;
 		mSemanticMatcher = semanticMatcher;
 		mSemanticDirectSend = semanticDirectSend;
+		mClawBotKeywords = quickReplyClawBot ? ClawBotQuickReplyPolicy.parseKeywords(clawBotKeywords) : null;
+		mHideServiceAccountReply = hideServiceAccountReply;
 		mUserSelf = new Person.Builder().setName("我").setIcon(sCachedSelfIcon).build();
 		loadSelfIconAsync(context);
 
@@ -452,7 +487,8 @@ class MessagingBuilder {
 				.setPackage(mContext.getPackageName());
 		final PendingIntent replyPendingIntent = PendingIntent.getBroadcast(mContext, id, replyIntent, pendingIntentFlags());
 		logReply("action_synthetic", "notificationId=" + id);
-		return buildReplyAction(replyPendingIntent, "synthetic_reply_result_key", null, quickReplyResult(conversation, messages));
+		return buildReplyAction(replyPendingIntent, "synthetic_reply_result_key", null,
+				quickReplyResult(conversation, messages), allowGeneratedReplies(conversation));
 	}
 
 	private static boolean isSyntheticReplyAvailable() {
@@ -535,6 +571,8 @@ class MessagingBuilder {
 	private final boolean mQuickReplyEnabled;
 	@Nullable private final QuickReply.SemanticMatcher mSemanticMatcher;
 	private final boolean mSemanticDirectSend;
+	@Nullable private final List<String> mClawBotKeywords;
+	private final boolean mHideServiceAccountReply;
 	private volatile Person mUserSelf;
 	private static final String TAG = WeChatDecorator.TAG;
 }

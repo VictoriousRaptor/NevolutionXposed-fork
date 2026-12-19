@@ -22,11 +22,26 @@
 			android:summary="@string/decorator_wechat_quick_reply_semantic_description"
 			android:title="@string/decorator_wechat_quick_reply_semantic_title"/>
 		<CheckBoxPreference
+			android:key="WeChatDecorator.quick_reply_clawbot"
+			android:dependency="WeChatDecorator.quick_reply"
+			android:summary="@string/decorator_wechat_quick_reply_clawbot_description"
+			android:title="@string/decorator_wechat_quick_reply_clawbot_title"/>
+		<EditTextPreference
+			android:key="WeChatDecorator.quick_reply_clawbot_keywords"
+			android:dependency="WeChatDecorator.quick_reply_clawbot"
+			android:dialogMessage="@string/decorator_wechat_quick_reply_clawbot_keywords_description"
+			android:dialogTitle="@string/decorator_wechat_quick_reply_clawbot_keywords_title"
+			android:title="@string/decorator_wechat_quick_reply_clawbot_keywords_title"/>
+		<CheckBoxPreference
 			android:key="WeChatDecorator.quick_reply_semantic_direct_send"
 			android:defaultValue="false"
-			android:dependency="WeChatDecorator.quick_reply_semantic"
 			android:summary="@string/decorator_wechat_quick_reply_semantic_direct_send_description"
 			android:title="@string/decorator_wechat_quick_reply_semantic_direct_send_title"/>
+		<CheckBoxPreference
+			android:key="WeChatDecorator.hide_service_account_reply"
+			android:dependency="WeChatDecorator.enabled"
+			android:summary="@string/decorator_wechat_hide_service_account_reply_description"
+			android:title="@string/decorator_wechat_hide_service_account_reply_title"/>
 		<CheckBoxPreference
 			android:key="WeChatDecorator.voice_auto_transcribe"
 			android:defaultValue="true"

@@ -10,16 +10,20 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import io.github.libxposed.service.XposedService;
+import com.oasisfeng.nevo.decorators.wechat.ClawBotQuickReplyPolicy;
 import com.oasisfeng.nevo.decorators.wechat.ImagePreviewPolicy;
 
 final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenceChangeListener {
 	static final String GROUP = "settings";
 	static final String SCHEMA_VERSION_KEY = "settings_schema_version";
-	static final int CURRENT_SCHEMA_VERSION = 17;
+	static final int CURRENT_SCHEMA_VERSION = 18;
 	static final String KEY_ENABLED = "WeChatDecorator.enabled";
 	static final String KEY_QUICK_REPLY = "WeChatDecorator.quick_reply";
 	static final String KEY_QUICK_REPLY_SEMANTIC = "WeChatDecorator.quick_reply_semantic";
 	static final String KEY_QUICK_REPLY_SEMANTIC_DIRECT_SEND = "WeChatDecorator.quick_reply_semantic_direct_send";
+	static final String KEY_QUICK_REPLY_CLAWBOT = "WeChatDecorator.quick_reply_clawbot";
+	static final String KEY_QUICK_REPLY_CLAWBOT_KEYWORDS = ClawBotQuickReplyPolicy.PREF_KEYWORDS;
+	static final String KEY_HIDE_SERVICE_ACCOUNT_REPLY = "WeChatDecorator.hide_service_account_reply";
 	static final String KEY_VOICE_TRANSCRIBE = "WeChatDecorator.voice_auto_transcribe";
 	static final String KEY_PHYSICAL_KEYBOARD_ENTER_IME = "WeChatDecorator.physical_keyboard_enter_ime";
 	static final String KEY_CLAWBOT_FORWARD = "WeChatDecorator.clawbot_forward";
@@ -32,6 +36,8 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 			KEY_QUICK_REPLY,
 			KEY_QUICK_REPLY_SEMANTIC,
 			KEY_QUICK_REPLY_SEMANTIC_DIRECT_SEND,
+			KEY_QUICK_REPLY_CLAWBOT,
+			KEY_HIDE_SERVICE_ACCOUNT_REPLY,
 			KEY_IMAGE_PREVIEW,
 			KEY_IMAGE_PREVIEW_LARGE,
 			KEY_MARKDOWN,
@@ -76,7 +82,7 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 	private static boolean hasStoredPreferences(SharedPreferences preferences) {
 		for (String key : BOOLEAN_KEYS) if (preferences.contains(key)) return true;
 		for (String key : OBSOLETE_KEYS) if (preferences.contains(key)) return true;
-		return preferences.contains(ImagePreviewPolicy.PREF_WAIT_MS);
+		return preferences.contains(ImagePreviewPolicy.PREF_WAIT_MS) || preferences.contains(KEY_QUICK_REPLY_CLAWBOT_KEYWORDS);
 	}
 
 	synchronized void bind(XposedService service) {
@@ -94,12 +100,15 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 
 	@Override public synchronized void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {
 		boolean imageWait = ImagePreviewPolicy.PREF_WAIT_MS.equals(key);
-		if (!imageWait && !isBooleanKey(key)) return;
+		boolean clawBotKeywords = KEY_QUICK_REPLY_CLAWBOT_KEYWORDS.equals(key);
+		if (!imageWait && !clawBotKeywords && !isBooleanKey(key)) return;
 		XposedService bound = service;
 		if (bound == null) return;
 		try {
-			SharedPreferences.Editor editor = bound.getRemotePreferences(GROUP).edit();
+			SharedPreferences remote = bound.getRemotePreferences(GROUP);
+			SharedPreferences.Editor editor = remote.edit();
 			if (imageWait) editor.putString(key, mergeImageWaitMillis(readImageWait(sharedPreferences), null));
+			else if (clawBotKeywords) editor.putString(key, mergeClawBotKeywords(sharedPreferences, remote));
 			else editor.putBoolean(key, sharedPreferences.getBoolean(key, defaultValue(key)));
 			editor.apply();
 		} catch (RuntimeException e) {
@@ -132,6 +141,12 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 		catch (ClassCastException invalidType) { return null; }
 	}
 
+	private static String mergeClawBotKeywords(SharedPreferences local, SharedPreferences remote) {
+		String keywords = ClawBotQuickReplyPolicy.readKeywords(local);
+		if (keywords == null) keywords = ClawBotQuickReplyPolicy.readKeywords(remote);
+		return keywords != null ? keywords : ClawBotQuickReplyPolicy.DEFAULT_KEYWORD;
+	}
+
 	static void synchronize(SharedPreferences local, SharedPreferences remote) {
 		Map<String, Boolean> localValues = readKnownBooleans(local);
 		Map<String, Boolean> remoteValues = readKnownBooleans(remote);
@@ -144,6 +159,9 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 		String imageWait = mergeImageWaitMillis(readImageWait(local), readImageWait(remote));
 		localEditor.putString(ImagePreviewPolicy.PREF_WAIT_MS, imageWait);
 		remoteEditor.putString(ImagePreviewPolicy.PREF_WAIT_MS, imageWait);
+		String clawBotKeywords = mergeClawBotKeywords(local, remote);
+		localEditor.putString(KEY_QUICK_REPLY_CLAWBOT_KEYWORDS, clawBotKeywords);
+		remoteEditor.putString(KEY_QUICK_REPLY_CLAWBOT_KEYWORDS, clawBotKeywords);
 		for (Map.Entry<String, Boolean> entry : merged.entrySet()) {
 			localEditor.putBoolean(entry.getKey(), entry.getValue());
 			remoteEditor.putBoolean(entry.getKey(), entry.getValue());

@@ -2,6 +2,7 @@ package com.oasisfeng.nevo.decorators.wechat;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -160,7 +161,7 @@ final class QuickReply {
             "稍等", "稍等一下", "等一下", "等我一下", "一会回你", "一会儿回你", "我先忙一下", "先忙一下"
     };
 
-    enum Source { RULE, SEMANTIC, ORDINARY }
+    enum Source { RULE, SEMANTIC, ORDINARY, CLAWBOT }
 
     record Result(CharSequence[] choices, Source source) {}
 
@@ -169,6 +170,8 @@ final class QuickReply {
     }
 
     private static final Result ORDINARY_RESULT = new Result(ORDINARY, Source.ORDINARY);
+    private static final Result CLAWBOT_RESULT = new Result(
+            new String[]{"/approve", "/approve session", "/deny"}, Source.CLAWBOT);
 
     // Mirrors pre_gate in tools/build_quick_reply_semantic.py.
     private static final String SEMANTIC_WHITESPACE = "[" + QuickReplySemanticModel.PYTHON_WHITESPACE + "]";
@@ -197,6 +200,16 @@ final class QuickReply {
     @Nullable static CharSequence[] choices(@Nullable List<Message> messages, boolean groupChat) {
         Result result = evaluate(messages, groupChat, null);
         return result == null ? null : result.choices();
+    }
+
+    @Nullable static Result clawBotChoices(@Nullable List<Message> messages, List<String> keywords) {
+        if (messages == null || messages.isEmpty() || keywords.isEmpty()) return null;
+        String text = plainText(messages.get(messages.size() - 1));
+        if (text == null) return null;
+        String folded = text.toLowerCase(Locale.ROOT);
+        for (String keyword : keywords)
+            if (folded.contains(keyword.toLowerCase(Locale.ROOT))) return CLAWBOT_RESULT;
+        return null;
     }
 
     @Nullable static Result evaluate(@Nullable List<Message> messages, boolean groupChat,

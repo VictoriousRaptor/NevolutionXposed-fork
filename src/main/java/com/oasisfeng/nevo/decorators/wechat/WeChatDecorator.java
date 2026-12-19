@@ -95,6 +95,8 @@ public class WeChatDecorator extends NevoDecoratorService {
 		private static final String PREF_QUICK_REPLY = "WeChatDecorator.quick_reply";
 		private static final String PREF_QUICK_REPLY_SEMANTIC = "WeChatDecorator.quick_reply_semantic";
 		private static final String PREF_QUICK_REPLY_SEMANTIC_DIRECT_SEND = "WeChatDecorator.quick_reply_semantic_direct_send";
+		private static final String PREF_QUICK_REPLY_CLAWBOT = "WeChatDecorator.quick_reply_clawbot";
+		private static final String PREF_HIDE_SERVICE_ACCOUNT_REPLY = "WeChatDecorator.hide_service_account_reply";
 		private final QuickReplyModelStore quickReplyModels = new QuickReplyModelStore();
 		private final WeChatVoiceAdapter voiceAdapter = new WeChatVoiceAdapter();
 		private final VoiceTranscriptionQueue voiceQueue = new VoiceTranscriptionQueue(SystemClock::elapsedRealtime, this::scheduleVoice,
@@ -181,9 +183,13 @@ public class WeChatDecorator extends NevoDecoratorService {
 			boolean quickReplySemanticEnabled = !isDisabled() && quickReplyEnabled
 					&& pref.getBoolean(PREF_QUICK_REPLY_SEMANTIC, false);
 			boolean quickReplySemanticDirectSend = pref.getBoolean(PREF_QUICK_REPLY_SEMANTIC_DIRECT_SEND, false);
+			boolean quickReplyClawBot = quickReplyEnabled && pref.getBoolean(PREF_QUICK_REPLY_CLAWBOT, false);
+			boolean hideServiceAccountReply = pref.getBoolean(PREF_HIDE_SERVICE_ACCOUNT_REPLY, false);
 			if (quickReplySemanticEnabled) quickReplyModels.preloadAsync(this::runBackground);
 			mMessagingBuilder = new MessagingBuilder(getAppContext(), mReplyController, quickReplyEnabled,
-					quickReplySemanticEnabled ? quickReplyModels : null, quickReplySemanticDirectSend);
+					quickReplySemanticEnabled ? quickReplyModels : null, quickReplySemanticDirectSend,
+					quickReplyClawBot, quickReplyClawBot ? ClawBotQuickReplyPolicy.readKeywords(pref) : null,
+					hideServiceAccountReply);
 			if (!mRoundResetReceiverRegistered) {
 				ContextCompat.registerReceiver(getAppContext(), mRoundResetReceiver,
 						new IntentFilter(WeChatNotificationRemoval.ACTION_RESET_ROUND), ContextCompat.RECEIVER_EXPORTED);

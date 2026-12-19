@@ -93,6 +93,16 @@ public class MainHookStartupGateTest {
         assertFalse(RemotePreferenceStore.readStartupFlags(new MapPreferences(values)).quickReplySemantic());
     }
 
+    @Test public void smartReplyOptionsDoNotPreloadTheSemanticModelOrEnableClawBotHooks() {
+        Map<String, Boolean> values = Map.of(RemotePreferenceStore.KEY_QUICK_REPLY_CLAWBOT, true,
+                RemotePreferenceStore.KEY_QUICK_REPLY_SEMANTIC_DIRECT_SEND, true,
+                RemotePreferenceStore.KEY_HIDE_SERVICE_ACCOUNT_REPLY, true);
+        RemotePreferenceStore.StartupFlags flags = RemotePreferenceStore.readStartupFlags(new MapPreferences(values));
+        assertTrue(flags.notification());
+        assertFalse(flags.quickReplySemantic());
+        assertFalse(flags.clawBot());
+    }
+
     @Test public void installersSkipWithoutTouchingDependenciesWhenDisabledOrNull() {
         NotificationMarkdownHooks.install(null, () -> false, "com.android.systemui", m -> {
             throw new AssertionError("Markdown deoptimize should not run when disabled");

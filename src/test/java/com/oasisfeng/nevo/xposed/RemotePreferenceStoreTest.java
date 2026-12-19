@@ -7,6 +7,8 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.SharedPreferences;
 
+import com.oasisfeng.nevo.decorators.wechat.ClawBotQuickReplyPolicy;
+
 import java.lang.reflect.Proxy;
 import java.util.Collections;
 import java.util.HashMap;
@@ -18,7 +20,7 @@ import org.junit.Test;
 public class RemotePreferenceStoreTest {
 	@Test public void quickReplyDefaultsOnAndKeepsExplicitChoicesWhenUpgradingFrom15() {
 		String key = RemotePreferenceStore.KEY_QUICK_REPLY;
-		assertEquals(17, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
+		assertEquals(18, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
 		Map<String, Boolean> upgraded = RemotePreferenceStore.migratedLocalValues(Collections.emptyMap(), 15);
 		assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(upgraded, Collections.emptyMap()).get(key));
 		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(upgraded, Collections.singletonMap(key, false)).get(key));
@@ -38,6 +40,75 @@ public class RemotePreferenceStoreTest {
 			Map<String, Boolean> localOn = RemotePreferenceStore.migratedLocalValues(Map.of(key, true), 16);
 			assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(localOn, Map.of(key, false)).get(key));
 		}
+	}
+
+	@Test public void schemaSeventeenKeepsRemoteSmartOptionsUntilLocalChoicesExist() {
+		FakePreferences local = new FakePreferences();
+		FakePreferences remote = new FakePreferences();
+		local.values.put(RemotePreferenceStore.SCHEMA_VERSION_KEY, 17);
+		remote.values.put(RemotePreferenceStore.SCHEMA_VERSION_KEY, 17);
+		String[] switches = {RemotePreferenceStore.KEY_QUICK_REPLY_CLAWBOT, RemotePreferenceStore.KEY_HIDE_SERVICE_ACCOUNT_REPLY};
+		for (String key : switches) {
+			assertFalse(RemotePreferenceStore.defaultValue(key));
+			remote.values.put(key, true);
+		}
+		RemotePreferenceStore.initializeLocalDefaults(local.preferences());
+		assertEquals(18, local.values.get(RemotePreferenceStore.SCHEMA_VERSION_KEY));
+		for (String key : switches) assertFalse(local.values.containsKey(key));
+		RemotePreferenceStore.synchronize(local.preferences(), remote.preferences());
+		assertEquals(18, remote.values.get(RemotePreferenceStore.SCHEMA_VERSION_KEY));
+		for (String key : switches) {
+			assertEquals(true, local.values.get(key));
+			local.values.put(key, false);
+		}
+		RemotePreferenceStore.synchronize(local.preferences(), remote.preferences());
+		for (String key : switches) assertEquals(false, remote.values.get(key));
+	}
+
+	@Test public void onlyStoredClawBotKeywordsAlsoTriggerLocalMigration() {
+		FakePreferences local = new FakePreferences();
+		String key = RemotePreferenceStore.KEY_QUICK_REPLY_CLAWBOT_KEYWORDS;
+		local.values.put(key, "");
+		RemotePreferenceStore.initializeLocalDefaults(local.preferences());
+		assertEquals(18, local.values.get(RemotePreferenceStore.SCHEMA_VERSION_KEY));
+		assertEquals("", local.values.get(key));
+	}
+
+	@Test public void clawBotKeywordsSyncUsesDefaultOnlyWhenBothSidesLackAString() {
+		assertKeywordSync(null, null, ClawBotQuickReplyPolicy.DEFAULT_KEYWORD);
+		assertKeywordSync(true, 42, ClawBotQuickReplyPolicy.DEFAULT_KEYWORD);
+		assertKeywordSync(null, "", "");
+		assertKeywordSync(42, "remote\nsecond", "remote\nsecond");
+		assertKeywordSync("", "remote", "");
+		assertKeywordSync(" \r\n \t", "remote", " \r\n \t");
+		assertKeywordSync("local\r\nsecond", "remote", "local\r\nsecond");
+	}
+
+	private static void assertKeywordSync(Object localInput, Object remoteInput, String expected) {
+		String key = RemotePreferenceStore.KEY_QUICK_REPLY_CLAWBOT_KEYWORDS;
+		FakePreferences local = new FakePreferences();
+		FakePreferences remote = new FakePreferences();
+		if (localInput != null) local.values.put(key, localInput);
+		if (remoteInput != null) remote.values.put(key, remoteInput);
+		RemotePreferenceStore.synchronize(local.preferences(), remote.preferences());
+		assertEquals(expected, local.values.get(key));
+		assertEquals(expected, remote.values.get(key));
+	}
+
+	@Test public void directSendSettingRequiresBothParentsAndEitherSuggestionType() {
+		FakePreferences data = new FakePreferences();
+		SharedPreferences preferences = data.preferences();
+		assertFalse(MainPreference.isDirectSendEnabled(preferences));
+		for (boolean enabled : new boolean[]{false, true})
+			for (boolean quickReply : new boolean[]{false, true})
+				for (boolean semantic : new boolean[]{false, true})
+					for (boolean clawBot : new boolean[]{false, true}) {
+						data.values.put(RemotePreferenceStore.KEY_ENABLED, enabled);
+						data.values.put(RemotePreferenceStore.KEY_QUICK_REPLY, quickReply);
+						data.values.put(RemotePreferenceStore.KEY_QUICK_REPLY_SEMANTIC, semantic);
+						data.values.put(RemotePreferenceStore.KEY_QUICK_REPLY_CLAWBOT, clawBot);
+						assertEquals(enabled && quickReply && (semantic || clawBot), MainPreference.isDirectSendEnabled(preferences));
+					}
 	}
 
 	@Test public void clawBotForwardDefaultsOffAndMigratesIndependentlyOfNotificationEnhancement() {

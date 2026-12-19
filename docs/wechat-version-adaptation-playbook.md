@@ -19,16 +19,20 @@
 
 ## 通知栏快捷回复
 
-- 设置 schema 17 新增 `WeChatDecorator.quick_reply_semantic` 和 `WeChatDecorator.quick_reply_semantic_direct_send`，均默认关闭。语义层依赖默认开启的 `WeChatDecorator.quick_reply`，语义直发依赖语义层。修改后重启微信进程。`StartupFlags.quickReplySemantic()` 同时要求通知增强、快捷回复和语义层开启。`WeChatDecorator.Local.onCreate` 按相同条件启动后台预加载，关闭任一项时零模型读取及解析。
+- 当前配置为 schema 18。`WeChatDecorator.quick_reply_semantic`、`WeChatDecorator.quick_reply_clawbot` 和 `WeChatDecorator.quick_reply_semantic_direct_send` 均默认关闭。启用通知增强及快捷回复，且语义或 ClawBot 选项至少开启一项时，设置页可编辑直发开关。修改后重启微信进程。`StartupFlags.quickReplySemantic()` 及 `WeChatDecorator.Local.onCreate` 的模型预加载仅依赖通知增强、快捷回复和语义层同时开启。
+- ClawBot 过滤按 talker 的 `@weclaw` 后缀判定。启用后，`MessagingBuilder` 仅检查最新消息的完整纯文本，按 `Locale.ROOT` 不区分大小写匹配任一关键词子串，命中时提供 `/approve`、`/approve session`、`/deny`（`Source.CLAWBOT`）。多行命令提示保留全文，媒体占位、带 MIME 类型的媒体和语音转写视为无纯文本。无匹配时隐藏所有候选并保留手动回复。关闭 ClawBot 过滤或尚未解析到该后缀时，使用原有快捷回复流程。
+- `WeChatDecorator.quick_reply_clawbot_keywords` 按 CRLF、LF 或 CR 分行，去掉行首尾空白和空行。同步按有效本地字符串、有效远端字符串、内置默认关键词「想要运行一条需要你确认的命令」的顺序取值。清空保存后匹配不到任何消息。错误存储类型按缺失处理。
+- `WeChatDecorator.hide_service_account_reply` 默认关闭，仅依赖通知增强。`TYPE_BOT`、保存的 `TYPE_BOT` 分类证据或 talker 的 `gh_` 前缀任一命中即视为公众号，因此撤回类型覆盖后仍可识别。启用时跳过原生、已存、动作兜底和合成回复，移除现有自由文本回复动作并按原顺序保留其他操作。身份未知时沿用原生回复意图解析，供后续通知使用。以上设置在微信进程内处理已进入装饰链路的通知，沿用既有版本匹配、签名校验与合成回复的保守回退。
 - `NotificationMessages.rebuild()` 生成当前轮次，`MessagingBuilder` 将消息和群聊标记传入 `QuickReply.evaluate(...)`。媒体、语音转写或空白来信使用 Tier 0 普通短语。同发送者两分钟内的纯问号续句或「还是」拆句可与紧邻的前一条纯文本合并，再一次提取末句及疑问标记。语义开关启用且模型就绪时先尝试 Tier 2，命中即返回 `Source.SEMANTIC`。语义无法判定、关闭或模型不可用时，Tier 1 依次尝试选择问动态抽取、状态问、结构化问句及礼貌寒暄，命中返回 `Source.RULE`，否则返回 `Source.ORDINARY` 的「好的」「收到」。
 - Tier 1 在通用确认问之前识别「来南沙么」「周末去爬山吗」一类直接的是非问句。来／过来给出「来」「不来」，去／过去给出「去」「不去」。支持常见的时间、第二人称和邀约引导语。含宾语的问句支持「打算」「准备」「会」作为引导词。地点或活动无需登记，宾语仅接受汉字，长度上限为 10 个 UTF-16 单元。「来出差的吗」等以「的 + 吗／么／嘛」结尾的问句给出确认短语，「去南沙好玩吗」等评价问句继续走原有问句规则。完成体、可能补语、常见非移动复合词、间接引语或带分隔符的宾语沿用原有问句或兜底规则。「想／要 + 宾语」沿用原有规则，「来吃饭了吗」仍按状态问处理。
 - Tier 2 保留末句问号，并过滤长度不在 2 至 36 个 UTF-16 单元内的文本、纯数字、网址、代码、财务和标识符、间接转述以及缺少疑问信号的高风险陈述或否定。被断句切开的文本还会检查完整上下文中的网址等内容。FMM 分词、INT8 池化和各意图原型最大点积均在本机执行。前置门禁拒绝、有效词元覆盖不足、私聊或群聊分数未过阈值（默认 0.38 或 0.43）、前两名分差小于 0.06、最高分落入 Sink 或问句意图缺少疑问信号时，交给 Tier 1。
 - `COME_INTENT` 和 `GO_INTENT` 仅接受有疑问信号的来／去邀约。简短确认和早晚问候由 Sink 拦截，后者交给寒暄规则。「喝茶还是喝咖啡？」回退选择问规则，由原句抽取候选。Sink 也收录「来出差的吗」一类以「的 + 吗」结尾的问句、评价问和完成体问句，抑制邀约误判。
 - 内置模型有 18,000 个词元、128 维、17 个意图及 179 条锚点，原始大小 2,540,705 字节，ZIP 为 2,342,085 字节。语气词降权保留完成体「了」为 0.7 权重（其余语气词 0.5），以区分「来公司吗」与「来公司了吗」。Stage 0 精确召回率 56.0%（56/100），已接受正例准确率 93.3%（56/60），计入已接受负例后的精确率 90.3%（56/62），负例误报率 2.0%（2/100）。float 与 INT8 的平均／最大余弦误差分别为 4.02579e-5 / 7.94337e-5，parity 最大意图分数差为 0.00265877。
 - `QuickReplyModelStore` 后台加载一次 `NXQR` v1。先通过 libxposed API 102 `openRemoteFile("quick_reply_semantic.nxqr")` 尝试可选只读覆盖，再在覆盖文件缺失、不可读或无效时读取模块类路径资源。解析校验文件头、边界、CRC32、意图标志和锚点引用。加载中或内置资源不可用时，规则及普通短语照常返回。
-- 快捷短语适用于 Android 9 起可回复的私聊和群聊通知。现有原生回复按可用性判定，合成回复仍由 `WeChatReplyProfile` 校验版本与完整签名。Android 10 起，语义候选默认设置 `EDIT_CHOICES_BEFORE_SENDING_ENABLED`，点按先填入回复框。规则、普通短语和显式启用语义直发时使用 `EDIT_CHOICES_BEFORE_SENDING_DISABLED`。已存卡片重建时，候选词或编辑模式改变即重建动作。提交沿用原有读/回显流程，完成后收起快捷短语，后续来信恢复候选。Android 8、系统未展示候选或快捷回复关闭时，仍可手动回复。
+- 快捷短语适用于 Android 9 起可回复的通知。现有原生回复按可用性判定，合成回复仍由 `WeChatReplyProfile` 校验版本与完整签名。Android 10 起，语义和 ClawBot 候选默认设置 `EDIT_CHOICES_BEFORE_SENDING_ENABLED`，点按先填入回复框。规则、普通短语以及启用共享直发开关的语义和 ClawBot 候选使用 `EDIT_CHOICES_BEFORE_SENDING_DISABLED`。已存卡片在撤回等重建场景中重新计算候选，包括从有候选切换为无候选及反向切换。提交沿用原有读/回显流程，完成后收起快捷短语，后续来信恢复候选。快捷回复关闭时，仍允许手动回复符合回复条件的会话。
 - `WeChat.QuickReply` 启动时记录一条脱敏的 `stage=semantic_ready`（格式、来源、词表、维度、意图数及加载耗时）或 `stage=semantic_unavailable`（固定原因）。Debug 评估日志仅含群聊标记、命中及 Sink 状态、意图 ID、分数与分差分桶和耗时。派发诊断沿用 `NX_REPLY`。日志排除消息、词元、候选词、联系人及 talker。
 - 离线 Python 评测和主机单元测试覆盖模型解析、合成基准、语义优先和规则回退、配置迁移、后台加载及 Robolectric 的回复动作编辑模式。真机 instrumentation、微信进程的模型加载日志、OEM 通知栏编辑与实际消息收发仍待验证。
+- 新开关的回归场景包括多行 ClawBot 命令、默认与清空关键词、大小写匹配、媒体与语音排除、好友及群聊隔离、Android 10 起的编辑与直发、撤回重建时双向更新候选、公众号撤回时保持隐藏、零剩余动作和原生身份解析。真机验收需分别检查手动回复、ClawBot 选项点按行为和公众号其他动作。
 
 ## 微信 8.0.80 的 ClawBot 转发
 
