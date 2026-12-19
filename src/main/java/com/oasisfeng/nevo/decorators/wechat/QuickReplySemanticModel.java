@@ -24,6 +24,7 @@ final class QuickReplySemanticModel {
     private static final int MAX_TOKEN_CHARS = 4;
     private static final int FLAG_IS_SINK = 1;
     private static final int FLAG_REQUIRES_QUESTION = 2;
+    private static final int FLAG_REQUIRES_TOPIC_OPENER = 4;
     private static final int INTENT_ID_COUNT = 256;
     // Python's regex \s also includes the four information separator controls.
     static final String PYTHON_WHITESPACE = "\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a"
@@ -31,6 +32,17 @@ final class QuickReplySemanticModel {
     private static final Pattern QUESTION_MARKER = Pattern.compile(
             "[?？]|哪|几|多少|多久|多远|怎么|怎样|如何|什么|啥|能否|是否|有没有|能不能|可不可|方便不|妥不妥|行不行|成不成|"
                     + "(?:吗|么|嘛|没|不|呢|吧)[呀啊呢啦哈哇哦噢~～。！!" + PYTHON_WHITESPACE + "]*\\z");
+    // Mirrors TOPIC_OPENER_TAIL in tools/build_quick_reply_semantic.py.
+    private static final String TOPIC_NOUN = "一?[个件桩](?:事情|事儿?)";
+    private static final String TOPIC_LISTENER = "(?:你们?|大家)";
+    private static final Pattern TOPIC_OPENER_TAIL = Pattern.compile(
+            "(?:(?:^|[，,：:][" + PYTHON_WHITESPACE + "]*)"
+                    + "(?:(?:对[了啦]|[哦啊]对|另外|顺便)[" + PYTHON_WHITESPACE + "]*)?"
+                    + "(?:我(?:们)?|咱们)?(?:还|另)?有" + TOPIC_NOUN
+                    + "|(?:说|讲|提)" + TOPIC_NOUN
+                    + "|(?:想|要|(?:跟|和|对)" + TOPIC_LISTENER + ")(?:说|讲|聊|提)(?:一下)?"
+                    + "|(?:告诉|问)" + TOPIC_LISTENER + ")"
+                    + "[呀啊啦哈哦噢~～…，,：:" + PYTHON_WHITESPACE + "]*\\z");
 
     record Evaluation(@Nullable CharSequence[] choices, boolean hit, boolean sink, int intentId,
                       float bestScore, float margin, long latencyUs) {}
@@ -120,7 +132,8 @@ final class QuickReplySemanticModel {
             int flags = Byte.toUnsignedInt(input.get());
             float thresholdPrivate = input.getFloat();
             float thresholdGroup = input.getFloat();
-            if (intents[id] != null || (flags & ~(FLAG_IS_SINK | FLAG_REQUIRES_QUESTION)) != 0
+            if (intents[id] != null
+                    || (flags & ~(FLAG_IS_SINK | FLAG_REQUIRES_QUESTION | FLAG_REQUIRES_TOPIC_OPENER)) != 0
                     || !Float.isFinite(thresholdPrivate) || !Float.isFinite(thresholdGroup))
                 throw new FormatException("invalid intent definition");
             CharSequence[] replies = new CharSequence[Byte.toUnsignedInt(input.get())];
@@ -204,9 +217,15 @@ final class QuickReplySemanticModel {
     }
 
     Ranking scoreIntents(float[] unitVector) {
+        return scoreIntents(unitVector, 0);
+    }
+
+    private Ranking scoreIntents(float[] unitVector, int excludedFlags) {
         double[] scores = new double[INTENT_ID_COUNT];
         Arrays.fill(scores, Double.NEGATIVE_INFINITY);
         for (int index = 0; index < anchorIntentIds.length; index++) {
+            int id = anchorIntentIds[index];
+            if ((intents[id].flags() & excludedFlags) != 0) continue;
             float scale = anchorScales[index];
             int offset = index * dim;
             double score = 0;
@@ -214,7 +233,6 @@ final class QuickReplySemanticModel {
                 float value = scale * anchorVectors[offset + j];
                 score += (double) unitVector[j] * value;
             }
-            int id = anchorIntentIds[index];
             scores[id] = Math.max(scores[id], score);
         }
         int bestId = -1;
@@ -241,13 +259,16 @@ final class QuickReplySemanticModel {
         long started = System.nanoTime();
         float[] vector = encode(text);
         if (vector == null) return new Evaluation(null, false, false, -1, 0, 0, elapsedUs(started));
-        Ranking ranking = scoreIntents(vector);
+        boolean question = hasQuestionSignal(text);
+        int excludedFlags = !question && TOPIC_OPENER_TAIL.matcher(text).find() ? 0 : FLAG_REQUIRES_TOPIC_OPENER;
+        Ranking ranking = scoreIntents(vector, excludedFlags);
+        if (ranking.bestIntentId() < 0) return new Evaluation(null, false, false, -1, 0, 0, elapsedUs(started));
         Intent intent = intents[ranking.bestIntentId()];
         double margin = ranking.bestScore() - ranking.secondScore();
         boolean sink = (intent.flags() & FLAG_IS_SINK) != 0;
         float threshold = groupChat ? intent.thresholdGroup() : intent.thresholdPrivate();
         boolean hit = !sink && ranking.bestScore() >= threshold && margin >= DEFAULT_MARGIN_THRESHOLD
-                && ((intent.flags() & FLAG_REQUIRES_QUESTION) == 0 || hasQuestionSignal(text));
+                && ((intent.flags() & FLAG_REQUIRES_QUESTION) == 0 || question);
         return new Evaluation(hit ? intent.replies().clone() : null, hit, sink, ranking.bestIntentId(),
                 (float) ranking.bestScore(), (float) margin, elapsedUs(started));
     }

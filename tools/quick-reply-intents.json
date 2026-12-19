@@ -212,6 +212,19 @@
         "喝茶还是喝咖啡", "坐车还是走路", "来出差的吗", "来参加会议的吗",
         "去景区好玩吗", "去市区堵吗", "去那里远吗", "来这边了吗", "来公司了吗"
       ]
+    },
+    {
+      "id": "TOPIC_OPENER",
+      "isSink": false,
+      "requiresQuestion": false,
+      "requiresTopicOpener": true,
+      "thresholdPrivate": 0.72,
+      "thresholdGroup": 0.77,
+      "replies": ["你说", "什么事？"],
+      "anchors": [
+        "还有一件事", "还有个事", "对了，还有一件事", "还有件事想跟你说",
+        "有件事想告诉你", "我有个事要跟你说", "我还想说一件事", "跟你说个事"
+      ]
     }
   ]
 }

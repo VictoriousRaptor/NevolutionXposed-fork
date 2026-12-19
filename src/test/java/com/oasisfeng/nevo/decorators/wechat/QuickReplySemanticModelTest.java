@@ -48,7 +48,7 @@ public class QuickReplySemanticModelTest {
                 changedByte(valid, 0, 'Z'), changedByte(valid, 4, 2), badCrc,
                 Arrays.copyOf(valid, 31), withCrc(Arrays.copyOf(valid, valid.length - 1)),
                 withCrc(Arrays.copyOf(valid, valid.length + 1)),
-                withCrc(changedByte(valid, INTENTS_OFFSET + 1, 4)),
+                withCrc(changedByte(valid, INTENTS_OFFSET + 1, 8)),
                 withCrc(changedByte(valid, SECOND_INTENT_OFFSET, 2)),
                 withCrc(changedByte(valid, ANCHORS_OFFSET, 255)),
                 withCrc(changedByte(valid, HEADER_SIZE + 2, 0xff)),
@@ -110,8 +110,8 @@ public class QuickReplySemanticModelTest {
         QuickReplySemanticModel model = bundledModel();
         assertEquals(18_000, model.vocabCount());
         assertEquals(128, model.dim());
-        assertEquals(17, model.intentCount());
-        assertEquals(179, model.anchorCount());
+        assertEquals(18, model.intentCount());
+        assertEquals(187, model.anchorCount());
         JSONObject fixture;
         try (InputStream stream = getClass().getResourceAsStream("quick_reply_semantic_parity.json")) {
             assertNotNull(stream);
@@ -142,6 +142,41 @@ public class QuickReplySemanticModelTest {
             assertEquals(text, sample.getInt("secondIntentId"), scores.secondIntentId());
             assertEquals(text, sample.getDouble("topScore"), scores.bestScore(), 1e-2);
             assertEquals(text, sample.getDouble("secondScore"), scores.secondScore(), 1e-2);
+        }
+    }
+
+    @Test public void topicOpenersInviteTheSenderToContinueInPrivateAndGroupChats() throws IOException {
+        QuickReplySemanticModel model = bundledModel();
+        for (String text : List.of("还有一件事", "还有个事", "对了，还有一件事", "还有一个事", "还有件事",
+                "还有件事想跟你说", "还有一件事。", "另外有件事想跟你说")) {
+            Message message = new Message(text, 1, (Person) null);
+            for (boolean groupChat : List.of(false, true)) {
+                QuickReply.Result result = QuickReply.evaluate(List.of(message), groupChat,
+                        (candidate, group) -> model.evaluate(candidate, group).choices());
+                assertEquals(text, QuickReply.Source.SEMANTIC, result.source());
+                assertArrayEquals(text, new CharSequence[]{"你说", "什么事？"}, result.choices());
+            }
+        }
+    }
+
+    @Test public void topicOpenersDoNotReplaceRepliesToStatedContent() throws IOException {
+        QuickReplySemanticModel model = bundledModel();
+        QuickReply.SemanticMatcher matcher = (text, group) -> model.evaluate(text, group).choices();
+        for (boolean groupChat : List.of(false, true)) {
+            for (String text : List.of("还有一件事没做完", "对了，还有一件事要处理", "还有一件事：18:30", "还有一件事？")) {
+                Message message = new Message(text, 1, (Person) null);
+                QuickReply.Result result = QuickReply.evaluate(List.of(message), groupChat, matcher);
+                assertEquals(text, QuickReply.Source.ORDINARY, result.source());
+            }
+
+            Message question = new Message("还有一件事吗？", 1, (Person) null);
+            QuickReply.Result questionResult = QuickReply.evaluate(List.of(question), groupChat, matcher);
+            assertEquals(QuickReply.Source.RULE, questionResult.source());
+
+            Message reminder = new Message("还有一件事，明天记得带钥匙", 1, (Person) null);
+            QuickReply.Result reminderResult = QuickReply.evaluate(List.of(reminder), groupChat, matcher);
+            assertEquals(QuickReply.Source.SEMANTIC, reminderResult.source());
+            assertArrayEquals(new CharSequence[]{"好的，记住了", "收到，谢谢提醒"}, reminderResult.choices());
         }
     }
 

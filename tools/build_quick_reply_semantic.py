@@ -38,6 +38,7 @@ VOCAB_TOKEN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{1,4}|[a-z]{1,4}")
 
 FLAG_IS_SINK = 1
 FLAG_REQUIRES_QUESTION = 2
+FLAG_REQUIRES_TOPIC_OPENER = 4
 # Keep aspect particle 了 stronger than empty fillers so 来公司吗 separates from 来公司了吗.
 FILLER_TOKENS = frozenset("的呀啊啦嘛哈哟咯呗呢吧吗么这那儿个一你我他她它咱着过得地都也就很还又")
 ASPECT_TOKENS = frozenset("了")
@@ -58,6 +59,15 @@ INDIRECT_SPEECH = re.compile(r"听说|有人问|他们问|老板问|同事说|�
 QUESTION_MARKER = re.compile(
     r"[?？]|哪|几|多少|多久|多远|怎么|怎样|如何|什么|啥|能否|是否|有没有|能不能|可不可|方便不|妥不妥|行不行|成不成|"
     r"(?:吗|么|嘛|没|不|呢|吧)(?:[呀啊呢啦哈哇哦噢~～\s。！!])*$"
+)
+# Mirrors TOPIC_OPENER_TAIL in QuickReplySemanticModel.java.
+TOPIC_NOUN = r"一?[个件桩](?:事情|事儿?)"
+TOPIC_LISTENER = r"(?:你们?|大家)"
+TOPIC_OPENER_TAIL = re.compile(
+    r"(?:(?:^|[，,：:]\s*)(?:(?:对[了啦]|[哦啊]对|另外|顺便)\s*)?(?:我(?:们)?|咱们)?(?:还|另)?有"
+    rf"{TOPIC_NOUN}|(?:说|讲|提){TOPIC_NOUN}"
+    rf"|(?:想|要|(?:跟|和|对){TOPIC_LISTENER})(?:说|讲|聊|提)(?:一下)?|(?:告诉|问){TOPIC_LISTENER})"
+    r"[呀啊啦哈哦噢~～…，,：:\s]*\Z"
 )
 HIGH_RISK_PREFIX = re.compile(
     r"^(?:(?:今天|今儿|明天|今晚|这次|这回|现在|暂时|这边|刚才|刚|目前)[，,\s]*)?"
@@ -93,6 +103,7 @@ class QuantizedRow:
 class Intent:
     is_sink: bool
     requires_question: bool
+    requires_topic_opener: bool
     threshold_private: float
     threshold_group: float
     replies: tuple[str, ...]
@@ -153,8 +164,10 @@ def pack_nxqr(model: Model) -> bytes:
     for row in model.tokens.values():
         write_row(out, row)
     for intent_id, intent in model.intents.items():
-        intent_flags = (FLAG_IS_SINK if intent.is_sink else 0) | (
-            FLAG_REQUIRES_QUESTION if intent.requires_question else 0
+        intent_flags = (
+            (FLAG_IS_SINK if intent.is_sink else 0)
+            | (FLAG_REQUIRES_QUESTION if intent.requires_question else 0)
+            | (FLAG_REQUIRES_TOPIC_OPENER if intent.requires_topic_opener else 0)
         )
         out.write(INTENT.pack(intent_id, intent_flags, intent.threshold_private,
                               intent.threshold_group, len(intent.replies)))
@@ -186,12 +199,13 @@ def read_nxqr(data: bytes) -> Model:
     intents = {}
     for _ in range(intent_count):
         intent_id, flags, private, group, reply_count = INTENT.unpack(source.read(INTENT.size))
-        if flags & ~(FLAG_IS_SINK | FLAG_REQUIRES_QUESTION) or intent_id in intents:
+        if flags & ~(FLAG_IS_SINK | FLAG_REQUIRES_QUESTION | FLAG_REQUIRES_TOPIC_OPENER) or intent_id in intents:
             raise ValueError("invalid NXQR intent definition")
         replies = tuple(read_string(source) for _ in range(reply_count))
         intents[intent_id] = Intent(
             bool(flags & FLAG_IS_SINK),
             bool(flags & FLAG_REQUIRES_QUESTION),
+            bool(flags & FLAG_REQUIRES_TOPIC_OPENER),
             private,
             group,
             replies,
@@ -272,12 +286,19 @@ def route(text: str, group_chat: bool, model: Model, anchors: list[tuple[int, Ve
     vector = encode(text, model.tokens, model.dim)
     if vector is None:
         return None
-    (best, score), (_, runner_up) = rank_intents(vector, anchors)[:2]
+    question = QUESTION_MARKER.search(text) is not None
+    if question or not TOPIC_OPENER_TAIL.search(text):
+        anchors = [(intent_id, row) for intent_id, row in anchors if not model.intents[intent_id].requires_topic_opener]
+    ranking = rank_intents(vector, anchors)
+    if not ranking:
+        return None
+    best, score = ranking[0]
+    runner_up = ranking[1][1] if len(ranking) > 1 else -math.inf
     intent = model.intents[best]
     threshold = intent.threshold_group if group_chat else intent.threshold_private
     if intent.is_sink or score < threshold or score - runner_up < margin:
         return None
-    if intent.requires_question and QUESTION_MARKER.search(text) is None:
+    if intent.requires_question and not question:
         return None
     return best
 
@@ -435,6 +456,7 @@ def build_model(config: dict, float_rows: dict[str, Vector], dim: int
     for intent_id, entry in enumerate(config["intents"]):
         intents[intent_id] = Intent(
             entry["isSink"], bool(entry.get("requiresQuestion", False)),
+            bool(entry.get("requiresTopicOpener", False)),
             f32(entry.get("thresholdPrivate", config["defaultThresholdPrivate"])),
             f32(entry.get("thresholdGroup", config["defaultThresholdGroup"])), tuple(entry["replies"]),
         )

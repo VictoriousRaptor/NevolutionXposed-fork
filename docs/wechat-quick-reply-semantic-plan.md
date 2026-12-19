@@ -2,7 +2,7 @@
 
 > **Phase 2A 已实现并通过离线评测与主机单元测试。** 真机 instrumentation、微信运行时加载与 OEM 通知栏交互待验证。
 >
-> Stage 0 在 200 条合成样本上通过。精确意图召回率 **56.0%**（56/100），已接受正例准确率 **93.3%**（56/60），计入已接受负例后的精确率 **90.3%**（56/62），负例误报率 **2.0%**（2/100）。构建时 float 与 INT8 的平均／最大余弦误差分别为 **4.02579e-5 / 7.94337e-5**，parity 样本的最大意图分数差为 **0.00265877**。内置模型采用中文词表上的 PCA-128 + ABTT（语气词降权 `0.5`，完成体「了」保留 `0.7` 权重），含 18,000 个词元、17 个意图（含 5 个 Sink）和 179 条锚点，原始大小 2,540,705 字节，ZIP 为 2,342,085 字节。NXQR v1 的意图标志位 bit 1 用于 `requiresQuestion`。
+> Stage 0 在 200 条合成样本上通过。精确意图召回率 **56.0%**（56/100），已接受正例准确率 **93.3%**（56/60），计入已接受负例后的精确率 **90.3%**（56/62），负例误报率 **2.0%**（2/100）。构建时 float 与 INT8 的平均／最大余弦误差分别为 **4.04724e-5 / 8.68678e-5**，parity 样本的最大意图分数差为 **0.00301433**。内置模型采用中文词表上的 PCA-128 + ABTT（语气词降权 `0.5`，完成体「了」保留 `0.7` 权重），含 18,000 个词元、18 个意图（含 5 个 Sink）和 187 条锚点，原始大小 2,541,805 字节，ZIP 为 2,342,989 字节。
 >
 > 适用基线：NevolutionXposed `3.10.0`（`versionCode 26`，libxposed API 102，`staticScope=true`，`minSdk 26` / `targetSdk 34` / `compileSdk 37.2`）
 > 前序背景：承接「ColorOS 智能快捷回复调研」结论：
@@ -131,6 +131,7 @@ Tier 1 的结构化问句仍可识别「来／过来／去／过去 + 短地点�
 | `APOLOGY_SOCIAL` | 动作意图 | `真不好意思耽误你了`、`实在抱歉久等了`、`刚看到消息抱歉` | `{"没事", "没关系", "不急"}` |
 | `COME_INTENT` | 问句意图 | `来么`、`明天来吗`、`来公司么`、`来玩么` | `{"来", "不来"}` |
 | `GO_INTENT` | 问句意图 | `去不去`、`过去吗`、`周末去爬山吗`、`去吃火锅吗` | `{"去", "不去"}` |
+| `TOPIC_OPENER` | 话题开场 | `还有一件事`、`还有个事`、`还有件事想跟你说` | `{"你说", "什么事？"}` |
 | `ORDINARY_SINK_DONE` | 反例吸收槽 | `我已经到了`、`我已经吃过了`、`我刚刚发完了` | 回退规则 |
 | `ORDINARY_SINK_NEG` | 反例吸收槽 | `不用发了`、`今天不用来了`、`先别管了` | 回退规则 |
 | `ORDINARY_SINK_CHAT` | 反例吸收槽 | `今天天气真不错`、`我先睡了`、`周末打算去公园随便逛逛` | 回退规则 |
@@ -154,6 +155,7 @@ Tier 1 的结构化问句仍可识别「来／过来／去／过去 + 短地点�
    - 绝对相似度门槛采用模型内的意图阈值，私聊默认 `0.38`，群聊默认 `0.43`。
    - 区分度门槛为 `score(top1) - score(top2_different_intent) >= 0.06`。
    - 行程进度、任务进度、饮食确认、空闲状态和来／去邀约设置 `requiresQuestion`。最高分命中该类意图时还须检测到疑问信号。
+   - `TOPIC_OPENER` 设置 `requiresTopicOpener`。只有末句无疑问信号，且以引出事项或准备开口的短语收尾时，该意图才参与排名。私聊与群聊阈值分别为 `0.72` 和 `0.77`。
 4. **交互安全门禁（`RemoteInput.setEditChoicesBeforeSending`）**：
    - 现有 `MessagingBuilder.buildReplyAction()` 对规则候选词固定设置 `EDIT_CHOICES_BEFORE_SENDING_DISABLED`（点按直发）。
    - 引入语义层后，将 `QuickReply` 返回结构升级为 `QuickReply.Result(CharSequence[] choices, Source source)`：
@@ -182,7 +184,7 @@ Tier 1 的结构化问句仍可识别「来／过来／去／过去 + 短地点�
 4. **INT8 对称按行量化 + 打包为自定义二进制文件 `quick_reply_semantic.nxqr`**：
    - 导出时对每个词向量 $w \in \mathbb{R}^{D}$ 计算 `scale = max(|w|) / 127.0f`，权重存为 `int8[D]`，`scale` 存为 `float32`（每词占 `D + 4` 字节）。
    - 内置模型采用 `18,000` 词 × `128` 维，INT8 向量及量化比例共占 2,376,000 字节，其余部分为词表、文件头、意图记录及锚点。
-   - 预编码原型为 179 条，每条占 133 字节（意图 ID、量化比例及 128 维 INT8 权重）。
+   - 预编码原型为 187 条，每条占 133 字节（意图 ID、量化比例及 128 维 INT8 权重）。
 
 ### 4.2 二进制格式规范（`NXQR` v1）
 
@@ -208,7 +210,7 @@ Section 2 — Quantized Token Embeddings (V rows, weights already folded into ve
 
 Section 3 — Intent Definitions (I entries):
   uint8  intentId
-  uint8  flags             (bit 0: isSink, bit 1: requiresQuestion)
+  uint8  flags             (bit 0: isSink, bit 1: requiresQuestion, bit 2: requiresTopicOpener)
   float32 thresholdPrivate (τ_abs, default 0.38f)
   float32 thresholdGroup   (τ_abs_group, default 0.43f)
   uint8  replyCount + repeated (uint16 utf8ByteLen + byte[utf8ByteLen] replyUtf8)
@@ -231,7 +233,7 @@ Section 4 — Prototype Anchors (A entries):
      $$\mathbf{v}[j] = \sum_{t \in \text{tokens}} (\text{rowScale}_t \cdot q_{t,j})$$
    - 计算 L2 范数并归一化得到单位向量 $\hat{\mathbf{v}}$（若范数接近 0 则直接回退）。
 3. **原型竞争与双阈值裁决**：
-   - 遍历 179 条内置原型锚点，计算点积 $s_a = \hat{\mathbf{v}} \cdot \hat{\mathbf{u}}_a$；
+   - 根据末句的疑问信号和结尾判断话题开场意图是否参与排序，再遍历适用的内置原型锚点，计算点积 $s_a = \hat{\mathbf{v}} \cdot \hat{\mathbf{u}}_a$；
    - 按 `intentId` 聚合每个意图的最高分（Max-Pooling over anchors per intent，比类中心均值更适合同意图多表达形态）；
    - 找出最高分意图 `best` 与次高分意图 `second`，并列时优先较小的意图 ID。
      - 若 `best.isSink()` → 返回 `null`（吸收为 `ORDINARY`）；
