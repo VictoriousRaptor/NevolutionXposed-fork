@@ -27,7 +27,7 @@
 - `src/test/`：主机 JVM 单元测试（JUnit 4 + Robolectric 4.14.1）。
 - `src/androidTest/`：纯框架 instrumentation 回归与真机已安装微信描述符校验（`MessageIdentityInstrumentation`、`WeChatDescriptorChecks`）。
 - `tools/`：只读设备信息采集与微信画像生成/校验 PowerShell 脚本（`collect-device-info.ps1`、`wechat-profile-proposal.ps1`、`test-wechat-profile-proposal.ps1`）。
-- `docs/`：微信版本适配手册、各版本反编译核对记录、CI/发布说明及专题设计文档。
+- `docs/`：各版本反编译核对记录、CI/发布说明及专题设计文档。
 - `.debug-artifacts/`（Git 忽略）：本地 release 签名密钥、反编译产物、真机日志、测试 APK 与回滚材料。
 
 ## 开发环境、构建与测试
@@ -82,10 +82,10 @@
 - **资源可见性与配置迁移**：微信进程内展示的通知固定文案（回复按钮、输入框、本人名称、渠道名称）使用代码内固定中文常量，避免依赖微信查询模块包；修改 `RemotePreferenceStore` 配置项时，须同步递增 `CURRENT_SCHEMA_VERSION`（当前为 `16`）、清理废弃键并补齐迁移单元测试。
 - **日志与性能**：热路径调试日志仅在 `BuildConfig.DEBUG` 下输出；诊断日志只记录结构化阶段、匹配类型与计数，严禁记录消息正文、联系人、账号或 talker。
 
-## Hook、版本限定与适配文档同步
+## Hook、版本限定与适配 skill 同步
 
-- 新增、修改或移除 hook 目标、完整签名、回调时机、作用进程、功能开关，或调整版本映射、门禁和兼容回退时，必须在同一次变更中同步更新 `docs/wechat-version-adaptation-playbook.md`。该要求也适用于 Android/SystemUI hook 及其与微信通知链路的交互。
-- 指南应记录受影响版本、实际匹配语义（版本名与版本号是同时匹配还是任一匹配）、运行时签名校验、启用条件、失败时行为、诊断日志和必要的回归场景。回复、图片、独立已读、撤回、Emoji、头像、语音、键盘与 ClawBot 转发等功能的门禁须分别说明，不得推断一个功能适配即代表其他功能适配。
+- 新增、修改或移除 hook 目标、完整签名、回调时机、作用进程、功能开关，或调整版本映射、门禁和兼容回退时，使用 `$adapt-wechat`，在同一次变更中同步更新 `.agents/skills/adapt-wechat/SKILL.md` 中受影响的步骤和检查项。该要求也适用于 Android/SystemUI hook 及其与微信通知链路的交互。
+- 在 skill、对应版本 findings 和相关专题中分别维护通用流程、版本证据和功能细节，覆盖受影响版本、实际匹配语义（版本名与版本号是同时匹配还是任一匹配）、运行时签名校验、启用条件、失败时行为、诊断日志和必要的回归场景。回复、图片、独立已读、撤回、Emoji、头像、语音、键盘与 ClawBot 转发等功能的门禁须分别说明，不得推断一个功能适配即代表其他功能适配。
 - 涉及微信混淆布局时，同时更新对应 `docs/wechat-<版本>-findings.md`；已有专题文档也应保持一致。记录 APK 来源与 SHA-256、反编译位置、运行时原始类/字段/方法名及完整类型，不能把反编译器生成的别名当作 hook 名称。
 - 明确区分离线源码核对、自动化测试/构建、运行时 hook 安装和真实设备行为验证。构建通过或出现 ready 日志不能写成真机回归通过；未验证项和保守回退必须保留。
 - 本原则及项目代码事实保存在本项目的规则和文档中，后续修改前查阅并继续维护。
@@ -101,7 +101,7 @@
 ## 关键文档索引
 
 - 项目总览与近期变更：[README.md](README.md)
-- 微信版本适配手册：[docs/wechat-version-adaptation-playbook.md](docs/wechat-version-adaptation-playbook.md)
+- 适配微信新构建或排查升级回归时使用 [微信适配 skill](.agents/skills/adapt-wechat/SKILL.md)（`$adapt-wechat`）
 - 各版本反编译核对记录：`docs/wechat-<版本>-findings.md`（如 `8.0.72`、`8.0.77`、`8.0.78`、`8.0.79`、`8.0.80`）及 [docs/wechat-8.0.80-clawbot-forward-findings.md](docs/wechat-8.0.80-clawbot-forward-findings.md)
 - CI 与签名发布配置：[docs/ci-release.md](docs/ci-release.md)
 - 通知历史与轮次策略：[docs/notification-history-policy.md](docs/notification-history-policy.md)

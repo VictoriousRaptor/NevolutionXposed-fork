@@ -27,7 +27,7 @@
 
 最终样式受系统通知模板控制。[AOSP `Notification.MessagingStyle.Message`](https://github.com/aosp-mirror/platform_frameworks_base/blob/master/core/java/android/app/Notification.java) 在 `Flags.cleanUpSpansAndNewLines()` 分支下调用 `stripNonStyleSpans`，会移除字体和背景 span；[颜色清理逻辑](https://github.com/aosp-mirror/platform_frameworks_base/blob/master/core/java/com/android/internal/util/ContrastColorUtil.java) 也可能移除背景颜色。2026-10-13 已从 PJZ110 Android 16 / ColorOS 16.0.10 的实际 framework 确认清理开关默认返回 true，白名单不包含这两种代码 span。字体服务中 monospace 指向 `DroidSansMono.ttf`，sans-serif 指向 `Roboto-Regular.ttf`，均存在。原 APK 的反引号已解析，但代码字体和底纹在通知重建时会丢失。
 
-`NotificationMarkdownHooks` 在微信主进程及 SystemUI 的消息清理方法完成后，仅恢复本模块代码范围中的字体、灰底和二级标题的中等字重字体。原方法继续执行；其他被清理的 span 不恢复。需完整签名校验、两个功能开关开启、消息带 `nevo.markdown.owner=com.tencent.mm` 和原文标记，且清理后的文字与解析结果完全一致；不一致、超限、缺少标记、没有待恢复样式或 hook 不可用时保留原生输出。已存在的目标 span 不重复添加，文字和身份元数据不改变。Android/OEM 其他清理路径仍需独立验证，完整 hook、日志与失败语义见[适配指南](wechat-version-adaptation-playbook.md)。
+`NotificationMarkdownHooks` 在微信主进程及 SystemUI 的消息清理方法完成后，仅恢复本模块代码范围中的字体、灰底和二级标题的中等字重字体。原方法继续执行；其他被清理的 span 不恢复。需完整签名校验、两个功能开关开启、消息带 `nevo.markdown.owner=com.tencent.mm` 和原文标记，且清理后的文字与解析结果完全一致；不一致、超限、缺少标记、没有待恢复样式或 hook 不可用时保留原生输出。已存在的目标 span 不重复添加，文字和身份元数据不改变。Android/OEM 其他清理路径仍需独立验证，完整 hook、日志与失败语义见[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)。
 
 2026-10-25：Android 17 / API 37 的 framework 测试报告表明旧入口 `Message.ensureColorContrastOrStripStyling(int)` 不存在。[AOSP Android 17 固定源码](https://android.googlesource.com/platform/frameworks/base/+/94b4c163b7dfe5ce3607f7bb8456f9573f7de57d/core/java/android/app/Notification.java) 已改为 `Message.stripNonStyleSpans(): void`，并缩短消息序列化调用者的参数列表。生产 hook 和仪器测试现在共用完整签名画像：保留 Android 16 的返回值恢复路径；新布局在无参数清理完成后读取正文，仅在需要恢复样式时写回已验证类型和修饰符的 `mText: CharSequence`。选择依据是完整运行时签名，不是系统或微信版本号；缺少任何必要方法/域或取消优化失败仍回退原生输出。就绪日志通过 `layout=return_value/message_field` 区分布局。
 
@@ -43,7 +43,7 @@
 - RemoteInput 投递、通知本人回复记录和 `EXTRA_REMOTE_INPUT_HISTORY` 不做 Markdown 转换；通知里的本人回复消息仅在展示时转换。标题、会话身份、ticker 和媒体专用早退路径保持现有处理。
 - 图片预览使用现有 builder 和身份复制路径，复制时额外保留原文。切换图片/消息样式和系统 `recoverBuilder` 的完整行为仍需 framework 测试及真机验收。
 
-该功能新增一处 framework AFTER hook，不读取微信数据库，不改变混淆类或微信版本画像。8.0.72、8.0.77、8.0.78 和 legacy 通知重建路径均沿用原有门禁；回复、图片、应用内回复、撤回各自的版本匹配和运行时签名门禁保持独立，见[适配指南](wechat-version-adaptation-playbook.md)。
+该功能新增一处 framework AFTER hook，不读取微信数据库，不改变混淆类或微信版本画像。8.0.72、8.0.77、8.0.78 和 legacy 通知重建路径均沿用原有门禁；回复、图片、应用内回复、撤回各自的版本匹配和运行时签名门禁保持独立，见[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)。
 
 ## 验证与回退
 

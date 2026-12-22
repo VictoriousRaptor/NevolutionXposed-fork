@@ -52,7 +52,7 @@
 - Modify: `src/main/java/com/oasisfeng/nevo/decorators/wechat/NotificationMarkdownHooks.java`
 - Test: `src/androidTest/java/com/oasisfeng/nevo/decorators/wechat/NotificationMarkdownInstrumentation.java`
 - Test: `src/androidTest/java/com/oasisfeng/nevo/decorators/wechat/MessageIdentityInstrumentation.java`
-- Modify: `docs/wechat-notification-markdown.md`, `docs/wechat-version-adaptation-playbook.md`, `docs/wechat-8.0.79-findings.md`
+- Modify: `docs/wechat-notification-markdown.md`, `.agents/skills/adapt-wechat/SKILL.md`, `docs/wechat-8.0.79-findings.md`
 
 **Interfaces:**
 - Consumes: `InlineMarkdown.HEADING_1` and `HEADING_2` ranges.

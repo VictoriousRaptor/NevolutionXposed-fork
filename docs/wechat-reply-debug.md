@@ -43,7 +43,7 @@ Synthetic framework tests cover these contracts without contacting WeChat. This 
 8.0.79/3183 后续已补充 APK 核对（见 `wechat-8.0.79-findings.md`）。缓存读键包括功能、版本名、长版本码、更新时间、修订版；hook 进程远程偏好只读，当前正缓存通过 `WeChatProfileSelector.sharedPreferencesCache(...)` 以 `.apply()` 写入微信应用自身私有的 `SharedPreferences`（`nevo_wechat_profile_cache`，仅存非敏感候选 ID，不再使用早期试验的模块侧 provider），每次新进程启动命中缓存时仍须重新校验完整签名，不能因进程内 `experimental` 日志就视为持久验证通过。
 
 The full procedure lives in
-[微信版本适配手册](wechat-version-adaptation-playbook.md). Read that playbook
+[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md). Use that skill
 first; this file only keeps the rules that must never be broken.
 
 ## Redlines

@@ -40,7 +40,7 @@
 - [x] Add regression tests for the specified selection, identity and duplicate cases; confirm failure.
 - [x] Implement exact selection and request integration, retaining legacy fallback.
 - [x] Run the complete Debug host suite and compare the repeated-image scenarios against the compiled Release classes. This project does not expose a `testReleaseUnitTest` task. Debug: 232/232; Release core scenario tests: 28/28.
-- [x] Synchronize playbook, 8.0.79 findings and image implementation notes.
+- [x] Synchronize adapt-wechat skill, 8.0.79 findings and image implementation notes.
 - [x] Validate the core image-identity patch with signed Debug/test/Release APKs, Release lint and signature checks. The later placeholder/reapply changes still require final validation below. Full Debug lint was stopped after over six minutes without new output during test analysis and is not counted as passed.
 - [x] Implement mutually exclusive render-copy presentation and pending-stage SystemUI reapply guard, preserving text fallback.
 - [x] Cover the target placeholder, source transcript, view rebind flag and identity through later text in framework fixtures; compile androidTest only because no phone is available.

@@ -292,7 +292,7 @@ Section 4 — Prototype Anchors (A entries):
 | `src/main/java/.../xposed/RemotePreferenceStore.java` | 修改 | 1. 新增 `KEY_QUICK_REPLY_SEMANTIC = "WeChatDecorator.quick_reply_semantic"`（初期默认 `false`，灰度稳定后可评估默认开启）与可选 `KEY_QUICK_REPLY_SEMANTIC_DIRECT_SEND`（默认 `false`）；<br>2. `CURRENT_SCHEMA_VERSION` 从 `16` 递增至 `17`，补齐迁移单测；<br>3. `StartupFlags` 暴露 `quickReplySemantic()`，关闭时完全跳过模型加载。 |
 | `src/main/java/.../xposed/MainPreference.java` & `res/xml/main_preference.xml` & `strings.xml` | 修改 | 增加“语义快捷回复（实验性）”与“语义建议点按直接发送”开关，依赖 `quick_reply` 总开关；文案明确提示需重启微信进程生效。 |
 | `src/main/java/.../wechat/WeChatDecorator.java` | 修改 | 在 `onCreate(SharedPreferences)` 读取开关，仅当启用时在 `bgExecutor` 异步触发 `QuickReplyModelStore.preloadAsync()`，并将只读 matcher 注入 `MessagingBuilder`。 |
-| `docs/wechat-version-adaptation-playbook.md` | 同步更新 | 落地代码时按项目规范同步记录新开关、schema 17、失败回退、诊断日志格式及验证边界。 |
+| `.agents/skills/adapt-wechat/SKILL.md` | 同步更新 | 落地代码时按项目规范同步记录新开关、schema 17、失败回退、诊断日志格式及验证边界。 |
 
 ---
 

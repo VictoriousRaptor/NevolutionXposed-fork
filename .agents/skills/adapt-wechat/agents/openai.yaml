@@ -1,0 +1,4 @@
+interface:
+  display_name: "微信版本适配"
+  short_description: "核对微信新构建的混淆签名，更新独立功能画像并分层验证"
+  default_prompt: "使用 $adapt-wechat 核对目标微信构建，按功能适配并列出已验证和待验收项。"

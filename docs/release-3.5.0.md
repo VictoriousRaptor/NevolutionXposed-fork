@@ -13,7 +13,7 @@
 - 同会话、同发送者的可信正值消息 ID 跨轮保留有界去重记录，旧 ID 重投不能开启新轮；不同 ID 的连续语音保持独立，不按正文或短时间窗口猜测重复。
 - 首条头像最多等待 500 ms，超时正常发布后进行有限静默补取。群头像复用微信 8.0.79/3182、3183 的既有精确接口；头像与图片任务沿用会话、身份和代次校验，旧任务不能恢复已结束历史。
 
-完整 hook、启用条件、失败行为和诊断见[微信版本适配手册](wechat-version-adaptation-playbook.md)，历史规则见[通知历史策略](notification-history-policy.md)。
+完整 hook、启用条件、失败行为和诊断见[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)，历史规则见[通知历史策略](notification-history-policy.md)。
 
 ## 验证范围
 

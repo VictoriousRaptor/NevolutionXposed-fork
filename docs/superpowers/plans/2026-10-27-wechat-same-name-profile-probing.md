@@ -18,7 +18,7 @@
 - Cache only positive candidate IDs in module-owned storage under `versionName`, long `versionCode`, WeChat `lastUpdateTime`, and an adapter revision. Revalidate in each process; never cache reflection objects or treat a signature match as behavior verification.
 - No 3183 APK is available. Do not claim offline bytecode, hook runtime, real message, image, or OEM verification. Preserve private artifacts in ignored directories and follow `AGENTS.md` signing/privacy rules.
 - Before each Gradle invocation in PowerShell set `$env:GRADLE_USER_HOME=(Join-Path (Get-Location) '.gradle')`; the default user-directory wrapper lock is outside this sandbox. Signing inputs come only from the existing ignored local signing files or process environment and must never be echoed.
-- Update `docs/wechat-version-adaptation-playbook.md` and affected findings/topic documents in the same change as each mapping or hook adjustment.
+- Update `.agents/skills/adapt-wechat/SKILL.md` and affected findings/topic documents in the same change as each mapping or hook adjustment.
 
 ## File Structure
 
@@ -26,7 +26,7 @@
 - Create `src/main/java/com/oasisfeng/nevo/decorators/wechat/WeChatProfileCache.java`: module-owned `SharedPreferences` adapter for positive candidate IDs.
 - Modify `src/main/java/com/oasisfeng/nevo/xposed/MainHook.java`: supply a module-owned provider cache client and make synthetic reply gate installation all-or-nothing. The original remote-preference write assumption was invalid because hooked apps receive read-only preferences.
 - Modify `WeChatReplyProfile.java`, `WeChatEmojiHooks.java`, `WeChatAppReplyEvents.java`, `WeChatRecallEvents.java`, `WeChatImageProfile.java`, `WeChatImageEvents.java`, `WeChatImageDownloader.java`, and `WeChatDecorator.java`: same-name candidate lists, full descriptor probes, selected-profile install, diagnostics and per-feature fallback.
-- Add focused JUnit tests beside current WeChat tests. Update adaptation playbook, 8.0.79/8.0.77 findings, and affected reply/image/Emoji topic documents.
+- Add focused JUnit tests beside current WeChat tests. Update adapt-wechat skill, 8.0.79/8.0.77 findings, and affected reply/image/Emoji topic documents.
 
 ## Review Focus
 
@@ -51,7 +51,7 @@
 
 ### Task 2: Notification reply and Emoji
 
-**Files:** Modify `MainHook.java`, `WeChatReplyProfile.java`, `WeChatEmojiHooks.java`, `WeChatDecorator.java`; test `WeChatReplyProfileTest.java`, `WeChatEmojiHooksTest.java`; update `docs/wechat-version-adaptation-playbook.md`, `docs/wechat-8.0.72-findings.md`, `docs/wechat-8.0.77-findings.md`, `docs/wechat-8.0.78-findings.md`, `docs/wechat-8.0.79-findings.md`, `docs/wechat-emoji-notifications.md`, `docs/wechat-reply-debug.md`.
+**Files:** Modify `MainHook.java`, `WeChatReplyProfile.java`, `WeChatEmojiHooks.java`, `WeChatDecorator.java`; test `WeChatReplyProfileTest.java`, `WeChatEmojiHooksTest.java`; update `.agents/skills/adapt-wechat/SKILL.md`, `docs/wechat-8.0.72-findings.md`, `docs/wechat-8.0.77-findings.md`, `docs/wechat-8.0.78-findings.md`, `docs/wechat-8.0.79-findings.md`, `docs/wechat-emoji-notifications.md`, `docs/wechat-reply-debug.md`.
 
 **Interfaces:** Consume Task 1 `select(...)` and `Cache`. Task 2 temporarily passes a remote-preference adapter through `WeChatDecorator.Local.configureProfileCache(Cache)` before `hook(...)`; Task 2.5 replaces that read-only channel with a module-owned provider client. Later tasks pass that same cache to their component installers. `WeChatReplyProfile` exposes same-name candidates and `Resolved` with receiver, helper and all three gates; `MainHook` accepts only a unique experimental result with every required descriptor. `WeChatEmojiHooks` selects the 8.0.79 candidate for 3183 after its two exact instance signatures; its existing live enabled predicate remains unchanged.
 
@@ -66,7 +66,7 @@ Official libxposed API 102 documents `getRemotePreferences()` as read-only in ho
 
 ### Task 3: Application reply and recall events
 
-**Files:** Modify `WeChatAppReplyEvents.java`, `WeChatRecallEvents.java`, `WeChatDecorator.java`; test `WeChat8079AdaptersTest.java`, `WeChat8077AdaptersTest.java`, new `WeChatAppReplyEventsProfileTest.java` and `WeChatRecallEventsProfileTest.java`; update `docs/wechat-version-adaptation-playbook.md`, `docs/wechat-8.0.72-findings.md`, `docs/wechat-8.0.77-findings.md`, `docs/wechat-8.0.78-findings.md`, `docs/wechat-8.0.79-findings.md`, `docs/wechat-in-app-reply-round-plan.md`, `docs/wechat-recall-history.md`.
+**Files:** Modify `WeChatAppReplyEvents.java`, `WeChatRecallEvents.java`, `WeChatDecorator.java`; test `WeChat8079AdaptersTest.java`, `WeChat8077AdaptersTest.java`, new `WeChatAppReplyEventsProfileTest.java` and `WeChatRecallEventsProfileTest.java`; update `.agents/skills/adapt-wechat/SKILL.md`, `docs/wechat-8.0.72-findings.md`, `docs/wechat-8.0.77-findings.md`, `docs/wechat-8.0.78-findings.md`, `docs/wechat-8.0.79-findings.md`, `docs/wechat-in-app-reply-round-plan.md`, `docs/wechat-recall-history.md`.
 
 **Interfaces:** Consume Task 1 selector/cache. Each component exposes `resolve(Profile, ClassLoader)` that returns all checked methods/fields without installing hooks; its install method accepts only the one selected resolved bundle. Both components retain separate ready flags.
 
@@ -77,7 +77,7 @@ Official libxposed API 102 documents `getRemotePreferences()` as read-only in ho
 
 ### Task 4: Image events and large download
 
-**Files:** Modify `WeChatImageProfile.java`, `WeChatImageEvents.java`, `WeChatImageDownloader.java`, `WeChatDecorator.java`; test `WeChat8079AdaptersTest.java`, `WeChat8077AdaptersTest.java`, `WeChatImageDownloaderTest.java` and new `WeChatImageProfileProbeTest.java`; update `docs/wechat-version-adaptation-playbook.md`, `docs/wechat-8.0.72-findings.md`, `docs/wechat-8.0.77-findings.md`, `docs/wechat-8.0.79-findings.md`, `docs/wechat-image-large-preview-plan.md`.
+**Files:** Modify `WeChatImageProfile.java`, `WeChatImageEvents.java`, `WeChatImageDownloader.java`, `WeChatDecorator.java`; test `WeChat8079AdaptersTest.java`, `WeChat8077AdaptersTest.java`, `WeChatImageDownloaderTest.java` and new `WeChatImageProfileProbeTest.java`; update `.agents/skills/adapt-wechat/SKILL.md`, `docs/wechat-8.0.72-findings.md`, `docs/wechat-8.0.77-findings.md`, `docs/wechat-8.0.79-findings.md`, `docs/wechat-image-large-preview-plan.md`.
 
 **Interfaces:** Consume Task 1 selector/cache. Image event and download probes each validate their own full descriptor set and may choose different outcomes. The existing image-preview and large-preview switches still decide installation; selection never starts a download or queries user data.
 

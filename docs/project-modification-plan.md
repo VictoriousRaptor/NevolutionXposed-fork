@@ -125,7 +125,7 @@
 
 验收：形成可复核的 8.0.77 版本事实和逐功能兼容结论；只有源码与签名核对通过的功能才加入版本门禁。安装或设备运行验证按当次授权执行。
 
-依据：[微信版本适配手册](wechat-version-adaptation-playbook.md)、[8.0.72 适配记录](wechat-8.0.72-findings.md)、[8.0.78 适配记录](wechat-8.0.78-findings.md)。
+依据：[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)、[8.0.72 适配记录](wechat-8.0.72-findings.md)、[8.0.78 适配记录](wechat-8.0.78-findings.md)。
 
 ## 7. 通知中的真实表情包图片（待办）
 
@@ -140,7 +140,7 @@
 3. 提供仅使用已缓存资源及有界等待的明确策略。WeKit 参考实现的贴纸等待期限为 3 秒；本项目的默认策略、期限和开关须在实现时确定，禁止阻塞宿主主线程。
 4. 资源缺失、未知版本、签名不符、解码失败或超时时保留文字和回复动作；清除、撤回、会话切换及新通知到达后不得补回旧表情或串图。缓存和日志遵循本地隐私规则，不记录消息正文或可识别用户的数据。
 5. 覆盖单聊/群聊、连续相同表情、并发会话、断网/慢网、缓存清理、回复与撤回；分别验收折叠、展开、锁屏和悬浮通知。GIF 文件生成成功不等于 SystemUI 动画播放通过。
-6. 实施时同步版本适配指南和受影响版本 findings；分别记录离线源码、自动化测试、运行时 hook 与真实设备显示结果。
+6. 实施时同步[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)和受影响版本 findings；分别记录离线源码、自动化测试、运行时 hook 与真实设备显示结果。
 
 当前仅登记待办，未新增 hook、开关、下载行为或通知媒体处理。
 
@@ -177,7 +177,7 @@
 
 - 用户授权安装 Debug 和测试 APK、运行仪器测试，并明确禁止重启微信或 SystemUI。设备为 PJZ110，Android 16 / API 36；整个过程没有执行这两个进程或整机的重启，微信 PID 18437、SystemUI PID 5523 在前后检查中均不变。
 - 首轮通过 31/33：`emptyRecallStaysSuppressed` 因测试进程隐藏 API 限制无法反射 `Notification.mSortKey`；`replyEligibility` 在普通进程调用 `MainHook` 时缺少 compile-only 的 `XposedModule`。仅对测试进程使用 `am instrument --no-hidden-api-checks` 后通过 32/33，确认前者为测试运行条件问题，未修改系统全局设置。
-- 修复 `MessagingBuilder` 的合成回复可用性检查：普通进程缺少 Xposed API 时捕获 `NoClassDefFoundError` 并关闭合成入口，保留消息重建和原生回复。仪器用例新增断言确保不暴露未经验证的合成按钮；微信版本映射及 hook 签名不变，已同步适配指南和版本 findings。
+- 修复 `MessagingBuilder` 的合成回复可用性检查：普通进程缺少 Xposed API 时捕获 `NoClassDefFoundError` 并关闭合成入口，保留消息重建和原生回复。仪器用例新增断言确保不暴露未经验证的合成按钮；微信版本映射及 hook 签名不变，已同步[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)和版本 findings。
 - 重新使用现有 release 签名运行默认构建门禁及 `lintDebug`：106 项单元测试通过，Debug/仪器 APK 构建成功，lint 为 0 错误、34 警告。新 Debug APK 为 3.1.3 / 11、4,039,719 字节，SHA-256 `15081AD30CAAD3026EDA6F5604C82652D2BA00919C89FF5D7C099B6330D7B7A9`；测试 APK 为 50,011 字节，SHA-256 `5689C356CE2008FD1BFFF7CD8B9443F29AA98927EC67EAD848322098AEADBA94`。
 - 两包均通过 APK v2 签名验证，证书与现有 release 证书一致（SHA-256 `7A707A90A36C94D231678813514D2CE815AD81FBF79558EDC67EAB4F288C4DF9`）；两个 `adb install -r` 均成功，安装后回拉的 APK 哈希分别与本地产物一致。
 - 最终运行 `com.oasisfeng.nevo.xposed.test/com.oasisfeng.nevo.decorators.wechat.MessageIdentityInstrumentation`，结果 `Identity instrumentation: 33/33 passed`、`INSTRUMENTATION_CODE: -1`。撤回序列、缺少 ID、同文同时间、本人回复/轮次元数据、通知 id 复用、空提示抑制、回复资格及原生转发用例均实际通过。

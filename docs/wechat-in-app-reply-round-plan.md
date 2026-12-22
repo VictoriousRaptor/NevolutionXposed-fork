@@ -62,4 +62,4 @@
 - 运行验证：在实际目标微信版本上核对发送事件只在确认发送后出现、会话关联正确、下一次通知不带旧历史，且通知栏回复和回复动作未退化。仅构建测试 APK 不能证明微信混淆方法的运行行为。
 - 未决项：真实微信运行时的钩子触发时序、消息时间与通知时间的对应关系、发送失败时是否产生相同事件，以及同一会话应用内发送与通知回复高度并发时的事件归属。源码实现已完成，仍需在获准的实际运行场景中核对这些行为。
 
-版本映射、离线证据与下次适配步骤统一记录在[微信版本适配手册](wechat-version-adaptation-playbook.md)、[8.0.72 findings](wechat-8.0.72-findings.md)和[8.0.78 findings](wechat-8.0.78-findings.md)。轮次设计另参考[发送者身份与连续对话记录](wechat-sender-identity-fix.md)。
+版本映射、离线证据与下次适配步骤统一记录在[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)、[8.0.72 findings](wechat-8.0.72-findings.md)和[8.0.78 findings](wechat-8.0.78-findings.md)。轮次设计另参考[发送者身份与连续对话记录](wechat-sender-identity-fix.md)。

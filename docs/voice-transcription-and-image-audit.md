@@ -74,6 +74,6 @@
 
 本地原始证据位于 `.debug-artifacts/voice-transcription-20261115/device-switch/`，重点为 `framework-resumed.txt`、`descriptors-resumed.txt`（修复前失败）、`descriptors-enum-fixed.txt`、`runtime-resumed.txt`、`features-live.txt`、`final-cleanup.json`。原脚本失败结果保留，最终清理状态以独立 `final-cleanup.json` 为准。
 
-2026-11-19 复核上游 `3ffd549` 后发现，早期“足尺寸 HD”判断同时涵盖高清缩略图。现已独立标记此类候选，3183 另在消息身份核验后尝试从 MID_IMAGE 描述符取图。管理器参数、超时及诊断差异见适配手册同日章节。
+2026-11-19 复核上游 `3ffd549` 后发现，早期“足尺寸 HD”判断同时涵盖高清缩略图。现已独立标记此类候选，3183 另在消息身份核验后尝试从 MID_IMAGE 描述符取图。管理器参数、超时及诊断差异见[8.0.79 核对记录](wechat-8.0.79-findings.md)。
 
 2026-11-21 核对两版微信的语音同步接收分支后，适配器统一识别接收完成状态 99。新增的零字节计数回归在原判断下失败，修正后 383 项主机测试通过。Debug 同证书构建并覆盖安装，微信 3183 主进程重启后记录 `adapter_ready code=3183`。本次真机证据覆盖 hook 安装，真实新语音的转写和通知刷新仍待验证。

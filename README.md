@@ -101,7 +101,7 @@ src/main/java/com/oasisfeng/nevo/
 - [3.4.0 版本说明](docs/release-3.4.0.md)：媒体功能移除、兼容修复、图片缓存及验证边界。
 - [微信 8.0.80 ClawBot 普通转发记录](docs/wechat-8.0.80-clawbot-forward-findings.md)：ClawBot 转发入口、附发摘要抑制与文字正文保留的签名核对与验证边界。
 - [通知历史策略](docs/notification-history-policy.md)：通知轮次、回复回显、点击/划除已读与去重契约。
-- [微信版本适配手册](docs/wechat-version-adaptation-playbook.md)：微信新版本的一次性适配 Runbook、版本敏感点总表与验收矩阵。
+- 用工作区 [微信适配 skill](.agents/skills/adapt-wechat/SKILL.md)（`$adapt-wechat`）核对新构建、更新画像并分层验证。各版本的证据保存在 `docs/wechat-<版本>-findings.md`。
 - [微信通知回复调试说明](docs/wechat-reply-debug.md)：回复链路的诊断阶段、日志规范与隐私红线。
 - [CI 与发布配置](docs/ci-release.md)：签名密钥与 Release 流程。
 
@@ -222,7 +222,7 @@ src/main/java/com/oasisfeng/nevo/
 ### v3.1.1
 
 - 修复微信 8.0.78（中国版 3180）通知栏回复：新增 `wechat-8.0.78` 版本画像（门禁 `bs1.a[c,g,b]`），真机验证回复可达。
-- 新增 [微信版本适配手册](docs/wechat-version-adaptation-playbook.md)：历史提交适配记录、版本敏感点总表、一次性适配 Runbook 与验收矩阵。
+- 新增微信版本适配流程、版本敏感点总表与验收矩阵，现已迁入工作区 [微信适配 skill](.agents/skills/adapt-wechat/SKILL.md)。
 - `tools/collect-device-info.ps1` 支持 `-ProbeProfile` / `-RunTests`：一条命令产出候选画像、可粘贴代码片段与测试结果。
 - 新增 `WeChatReplyProfileTest`，锁定版本映射与 8.0.78 / 8.0.72 描述符。
 

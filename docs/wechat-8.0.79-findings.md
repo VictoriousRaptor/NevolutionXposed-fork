@@ -8,9 +8,9 @@
 
 3182 来源沿用 ADB base，SHA-256 `4382254fbb256f37b7b430e6f3d984c512c603e46d39f9c323cd8a6fa75d8364`，源码 `sources/sources/com/tencent/mm/storage/l4.java`、`z75/e1.java` 位于 `.debug-artifacts/wechat-8.0.79/`。3183 沿用 APKMirror 抽取 base，本轮复算 `90096f785f1227f5456f3d099ea9855822d5601754565de5dc45ab5c1df7e3f0`，JADX 原始命名输出 `.debug-artifacts/wave-refactor-plan-20261113-l4-3183.java`、`wave-refactor-plan-20261113-status-sync-3183.java`。未将反编译字段别名用于 hook。
 
-群头像使用既有 `public static Bitmap com.tencent.mm.modelavatar.g.a(String)`；原服务不排除 chatroom，原模块的 contains(@) 与群通知门禁造成覆盖缺口。现仅扩展已确认 @chatroom ID，复用 500 ms 等待和有限重试，不改成员 Person。接口来源与 SHA 沿用下方头像小节；完整启用、生命周期、失败、诊断及分层验证见适配手册本日章节。3182/3183 的新能力不扩展至 3200；实际回复派发、图片和撤回门禁各自保持独立。
+群头像使用既有 `public static Bitmap com.tencent.mm.modelavatar.g.a(String)`；原服务不排除 chatroom，原模块的 contains(@) 与群通知门禁造成覆盖缺口。现仅扩展已确认 @chatroom ID，复用 500 ms 等待和有限重试，不改成员 Person。接口来源与 SHA 沿用下方头像小节；完整启用、生命周期、失败、诊断及分层验证见`WeChatAvatar` 和[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)。3182/3183 的新能力不扩展至 3200；实际回复派发、图片和撤回门禁各自保持独立。
 
-本日后续：补回通知发送处理 finally 的静默 UI 确认，用于复位发送按钮；仅更新活动原卡片且不恢复历史，不新增微信/SystemUI hook。重新连接 Android 17/API 37、微信 8.0.79/3183 后，当前 framework 109/109 通过、0 跳过，安装微信描述符 41 项通过；覆盖修正后的四项媒体夹具及新增 UI、发布/取消交错回归。设备 base SHA-256 与上述 3183 离线样本一致。Debug 微信进程确认模块注入、精确已读 hook 及头像查询就绪。本次 Release 已覆盖临时 Debug，回拉哈希一致、非 debuggable、无测试 runner，独立测试包不存在；Release 重启微信后头像及取消观察入口就绪。真实微信收发、已读/多端、未读数及 OEM 转圈视觉表现仍未验收，详细边界见适配手册与本地 `.debug-artifacts/round-refactor-device-20261113/`。
+本日后续：补回通知发送处理 finally 的静默 UI 确认，用于复位发送按钮；仅更新活动原卡片且不恢复历史，不新增微信/SystemUI hook。重新连接 Android 17/API 37、微信 8.0.79/3183 后，当前 framework 109/109 通过、0 跳过，安装微信描述符 41 项通过；覆盖修正后的四项媒体夹具及新增 UI、发布/取消交错回归。设备 base SHA-256 与上述 3183 离线样本一致。Debug 微信进程确认模块注入、精确已读 hook 及头像查询就绪。本次 Release 已覆盖临时 Debug，回拉哈希一致、非 debuggable、无测试 runner，独立测试包不存在；Release 重启微信后头像及取消观察入口就绪。真实微信收发、已读/多端、未读数及 OEM 转圈视觉表现仍未验收，详细边界见本地 `.debug-artifacts/round-refactor-device-20261113/`。
 
 独立审查进一步要求完成卡片同时匹配本地已接受代次/tag及取消状态，覆盖 notify/cancel 原调用晚于 BEFORE 的窗口；已接收 C、cancel/cancelAll 均使旧 A 的 UI 发布失效。沿用既有 Android 取消目标及 BEFORE 时机，不更改微信混淆签名或版本门禁；主机回归与 Local 交错 framework 回归分层记录。
 
@@ -28,18 +28,18 @@
 
 类型 1 读取正文；3/34/43/47 使用 `[图片]`/`[语音]`/`[视频]`/`[动画表情]`，其余 `[消息]`，媒体不读取 XML。正文与服务端 ID 仅保存在有界通知历史，不输出到日志。服务端 ID 可用于现有撤回裁剪；缺失 ID 不猜测撤回对象。设置关闭时下一波仅 C/CD，开启时保留应用内 B 为 BC/BCD；连续发送保持整组。发送事件未关联规范化归档时仍保守丢弃，不承诺跨已清空通知恢复 B。
 
-主机测试与 framework 编译不代表实机通过；未执行真实微信发送、未读数或 SystemUI 视觉验收。波次代次与晚到事件条件见适配手册最新章节。
+主机测试与 framework 编译不代表实机通过；未执行真实微信发送、未读数或 SystemUI 视觉验收。波次代次与晚到事件条件见[历史波次分析](conversation-wave-static-analysis.md)。
 
 ## 2026-11-06 首条私聊头像冷缓存
 
-同日后续：3182/3183 沿用下列头像接口与门禁，首条缺头像通知改为最多等待 500 ms，超时再发送并继续静默补图。不增加微信混淆 hook；新增 Android NotificationManager 取消单条/全部的 BEFORE hook 与 notify 发布末端等待边界，完整签名和并发、撤回处理见适配手册本日章节。设备描述符检查已加入 `g.a(String): Bitmap`；源码证据与运行时/真实消息验证分别记录。
+同日后续：3182/3183 沿用下列头像接口与门禁，首条缺头像通知改为最多等待 500 ms，超时再发送并继续静默补图。不增加微信混淆 hook；新增 Android NotificationManager 取消单条/全部的 BEFORE hook 与 notify 发布末端等待边界，完整签名和并发、撤回处理见 `MainHook` 与 `WeChatAvatar`。设备描述符检查已加入 `g.a(String): Bitmap`；源码证据与运行时/真实消息验证分别记录。
 
 用户报告 8.0.79/3182、3183 均存在每个联系人首条无头像、后续有头像。离线源码中 `com.tencent.mm.modelavatar.g.a(String): Bitmap` 为 public static，调用 `g.b(String, boolean, int, com.tencent.mm.modelavatar.e): Bitmap`，继而调用 `com.tencent.mm.modelavatar.r.e(String, boolean, int, com.tencent.mm.modelavatar.e): Bitmap`。`r.e` 先从头像缓存读取；未命中则登记任务、调度加载并返回 null。原模块只在新通知时读取大图标，没有首条通知的头像完成刷新。这是本次补图修复的源码依据，尚未通过现场跟踪证明用户两种构建的每次失败均走此分支。
 
 - 3182：沿用 ADB 取得的 base，SHA-256 `4382254fbb256f37b7b430e6f3d984c512c603e46d39f9c323cd8a6fa75d8364`；源码 `.debug-artifacts/wechat-8.0.79/sources/sources/com/tencent/mm/modelavatar/{g,r}.java`，通知调用点为同目录 `com/tencent/mm/booter/notification/m0.java`。
 - 3183：沿用下文 APKMirror APKM 抽取的 `3183-base.apk`，本次重新核对 SHA-256 `90096f785f1227f5456f3d099ea9855822d5601754565de5dc45ab5c1df7e3f0`。`g` 用 JADX `--rename-flags none --single-class` 重新反编译到 `.debug-artifacts/avatar-first-20261106/avatar-g-3183.java`；`r.e` 参考 `.debug-artifacts/wechat-same-name-profile-probing/apkmirror-8079/3183-sources/sources/com/tencent/mm/modelavatar/r.java`。采用实际类名/方法名，不依赖反编译器生成的字段别名。
 
-只启用名称与代码同时匹配的这两个构建，并在运行时检查 `g.a(String): Bitmap` 完整静态签名。此为反射调用而非新增 hook；头像补取与回复、图片、撤回画像独立。有限重试、通知生命周期核对、异常回退与验证边界见适配手册本日章节。尚未在微信进程执行该新增调用或验收首条头像。
+只启用名称与代码同时匹配的这两个构建，并在运行时检查 `g.a(String): Bitmap` 完整静态签名。此为反射调用而非新增 hook；头像补取与回复、图片、撤回画像独立。有限重试、通知生命周期核对、异常回退与验证边界见`WeChatAvatar` 和[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)。尚未在微信进程执行该新增调用或验收首条头像。
 
 ## 2026-11-02 3183 自动真机验证与大图探测修正
 
@@ -59,15 +59,15 @@
 
 完整 Debug/Release lint 为 0 errors，分别保留 35/14 warnings。Debug framework 入口显式限定 API 28+，低版本取消并给出原因；描述符模式独立。测试 helper 的 API/隐藏 API 标注已补齐，最终入口复测在 `.debug-artifacts/framework-final-3183/`。
 
-版本名和代码同时匹配、主进程 AFTER 初始化、各功能独立门禁与开关、失败保守回退保持。用户选择先完成自动验证，真实收图、回复、应用内回复、Emoji、撤回和 OEM/SystemUI 外观保留待人工验收；没有重启设备或 SystemUI。原始证据仅保存在 `.debug-artifacts/verified-3183/`，细节见[适配手册](wechat-version-adaptation-playbook.md)本日章节。下方 2026-10-29 的 3200 `no_match` 和 framework 结果仍是当时证据，不能拿本轮 3183 结果替换。
+版本名和代码同时匹配、主进程 AFTER 初始化、各功能独立门禁与开关、失败保守回退保持。用户选择先完成自动验证，真实收图、回复、应用内回复、Emoji、撤回和 OEM/SystemUI 外观保留待人工验收；没有重启设备或 SystemUI。原始证据仅保存在 `.debug-artifacts/verified-3183/`。下方 2026-10-29 的 3200 `no_match` 和 framework 结果仍是当时证据，不能拿本轮 3183 结果替换。
 
 ## 2026-10-29 framework 测试入口复测
 
-在 Android API 36 手机使用 Debug 模块 APK 内的同包 instrumentation，避开此前独立 androidTest APK 与模块 APK 跨类加载器的包私有访问问题。结果为 68/69 通过、1 项因当前 framework 缺少 Markdown 清理签名而明确跳过、0 失败；已安装微信 8.0.79/3200 的描述符检查 40 项通过。Debug 和 Release 构建与现有 release 证书一致，Release 不含自测入口。结束时已恢复测试前模块并核对哈希，独立测试包及 runner 不存在。此结果不改变下节普通大图下载 `no_match` 或真实消息功能尚未验收的结论；执行方式与证据范围见[适配手册](wechat-version-adaptation-playbook.md)。
+在 Android API 36 手机使用 Debug 模块 APK 内的同包 instrumentation，避开此前独立 androidTest APK 与模块 APK 跨类加载器的包私有访问问题。结果为 68/69 通过、1 项因当前 framework 缺少 Markdown 清理签名而明确跳过、0 失败；已安装微信 8.0.79/3200 的描述符检查 40 项通过。Debug 和 Release 构建与现有 release 证书一致，Release 不含自测入口。结束时已恢复测试前模块并核对哈希，独立测试包及 runner 不存在。此结果不改变下节普通大图下载 `no_match` 或真实消息功能尚未验收的结论；执行方式与证据范围见[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)。
 
 ## 2026-10-29 3200 当前分支初次设备验证
 
-设备已安装微信 8.0.79/3200 的 base APK SHA-256 与下节离线样本相同。在签名 Debug 模块 `912a574` 的微信主进程连续两次启动中，Emoji、合成回复画像、应用内回复、撤回和图片事件分别得到 `match=exact` 的 ready 日志；普通大图下载两次均为 `large_unavailable reason=no_match`。源码中 `og5.k0` 是接口，`f(String,String[],int): Cursor` 为抽象方法，而 `WeChatImageDownloader.resolve()` 使用的 `method()` 拒绝抽象方法；这是该失败的明确候选原因，仍待定向运行时确认。ready 只证明对应 hook 安装或画像解析，未执行真实消息、回复、收图、撤回或通知外观验收。设备 framework instrumentation 只有 4/69，通过数受跨 APK 类加载器 `IllegalAccessError` 影响，不代表本次功能回归；测试 APK 已卸载并核验不存在。详细边界和本地证据位置见[适配手册](wechat-version-adaptation-playbook.md)本日小节。
+设备已安装微信 8.0.79/3200 的 base APK SHA-256 与下节离线样本相同。在签名 Debug 模块 `912a574` 的微信主进程连续两次启动中，Emoji、合成回复画像、应用内回复、撤回和图片事件分别得到 `match=exact` 的 ready 日志；普通大图下载两次均为 `large_unavailable reason=no_match`。源码中 `og5.k0` 是接口，`f(String,String[],int): Cursor` 为抽象方法，而 `WeChatImageDownloader.resolve()` 使用的 `method()` 拒绝抽象方法；这是该失败的明确候选原因，仍待定向运行时确认。ready 只证明对应 hook 安装或画像解析，未执行真实消息、回复、收图、撤回或通知外观验收。设备 framework instrumentation 只有 4/69，通过数受跨 APK 类加载器 `IllegalAccessError` 影响，不代表本次功能回归；测试 APK 已卸载并核验不存在。原始证据保存在本地 `.debug-artifacts/wechat-same-name-profile-probing/device-3200-branch-20261029-225900/`。
 
 ## 2026-10-29 APKMirror 3183/3200 离线适配
 
@@ -98,7 +98,7 @@
 
 本次没有新增或修改微信混淆 hook、映射或版本门禁。重复图片仍用下文已核验的会话/服务器消息 ID 选取事件；展开视图只在 render 副本中清空精确 incoming 图片占位。为避免已显示的 SystemUI `MessagingLayout` 把旧占位行留在淡出 transient view 中，对图片预览开启且带占位的待图 RemoteViews 反射设置并验证 `FLAG_REAPPLY_DISALLOWED`。AOSP 固定源码只检查旧 RemoteViews 的该标志，并在重绑禁止时 inflate 新展开树；接口不可用时不显示补图，保留 `[图片]`。若 SystemUI 仍缓存变更前的无 flag 视图，或待图 inflate 被更新取消，新 READY 视图的 flag 不能保证首次转换也 inflate；这项边界未在真机验证。源通知、原始消息与回复历史不改写。
 
-图片获取与微信下一条文字通知存在异步交错：发布前仍检查请求实例和活动 token；安全连续的文字通知会安排最多 4 次、每 150ms 的重检，在补图先于原文字 notify 提交时尝试重新挂图。未用 loader 锁覆盖 `NotificationManager.notify()`，避免反向锁序。该机制尚无真机/SystemUI 回调与 OEM 视觉验收；固定 AOSP 源码说明见[适配手册](wechat-version-adaptation-playbook.md)。
+图片获取与微信下一条文字通知存在异步交错：发布前仍检查请求实例和活动 token；安全连续的文字通知会安排最多 4 次、每 150ms 的重检，在补图先于原文字 notify 提交时尝试重新挂图。未用 loader 锁覆盖 `NotificationManager.notify()`，避免反向锁序。该机制尚无真机/SystemUI 回调与 OEM 视觉验收；AOSP 依据见[固定源码中的重绑判定](https://github.com/aosp-mirror/platform_frameworks_base/blob/94b4c163b7dfe5ce3607f7bb8456f9573f7de57d/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationRowContentBinderImpl.kt#L1709-L1717)及[展开树替换](https://github.com/aosp-mirror/platform_frameworks_base/blob/94b4c163b7dfe5ce3607f7bb8456f9573f7de57d/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java#L466-L510)。
 
 ## 2026-10-30 重复图片的精确通知身份复用
 
@@ -133,7 +133,7 @@ Android 17 真机、微信 8.0.79/3182、模块通知增强与 Markdown 开启�
 
 2026-10-26 当前实现：恢复 `fbcf426` 之前的 ID 分离，固定 SQL 重新读取 `msglocalid`，仅用于 `MsgIdTalker`，下载首参仍为基础图片行 `id`；消息本地 ID 非正数时跳过主动下载，保留本地候选。设备微信 base APK 哈希与下文来源一致，重新核对 `v61/j.java:65`、`v61/t0.java:604/621/625` 和 `v61/b0.java` 的字段读写后确认两个 ID 语义独立。四组版本画像、原始类/方法名及完整签名不变，不用反编译器别名作为 hook 名称。
 
-2026-10-26 同轮新增可配置文件等待值 `WeChatDecorator.image_preview_wait_ms`：默认 1500 毫秒，100–30000 毫秒，设置页与远端存储使用数字字符串，非法值回退默认。文件重试、画质等待和普通大图观察使用每请求固定的同一截止点；两项图片开关及微信主进程初始化时机保持不变。历史 1.5 秒性能数据对应默认配置，不证明新配置下的真实收图效果；当前实现和回归边界见[适配手册](wechat-version-adaptation-playbook.md)。
+2026-10-26 同轮新增可配置文件等待值 `WeChatDecorator.image_preview_wait_ms`：默认 1500 毫秒，100–30000 毫秒，设置页与远端存储使用数字字符串，非法值回退默认。文件重试、画质等待和普通大图观察使用每请求固定的同一截止点；两项图片开关及微信主进程初始化时机保持不变。历史 1.5 秒性能数据对应默认配置，不证明新配置下的真实收图效果；当前实现和回归边界见[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)。
 
 2026-10-24 历史变更曾将消息对和下载首参都设为基础图片行 `id`；该行为本轮已撤销。真实下载和通知展示仍需独立验收，不能将签名检查或主机/framework 测试等同微信端成功。
 
@@ -415,4 +415,4 @@ provider 持久化，并在每个新进程重验；缓存不可用时仍执行�
 
 ### 2026-11-19 3183 中图描述符
 
-APKMirror base SHA-256 为 `90096f785f1227f5456f3d099ea9855822d5601754565de5dc45ab5c1df7e3f0`。在 `.debug-artifacts/wechat-same-name-profile-probing/apkmirror-8079/3183-sources/sources/nw5/` 的 x.java、e0.java、y.java 核对静态方法 `nw5.e0.valueOf(String): nw5.e0`、`nw5.x.a(com.tencent.mm.storage.e9,nw5.e0): nw5.x`、`nw5.y.g(nw5.x,java.lang.Boolean,boolean,int,java.lang.Object): java.lang.String`。传入 MID_IMAGE 和 (descriptor,null,false,3,null)。y.g 根据消息资源描述符检查 VFS，并可委托图片存储服务解析路径。该路径独立于直接把 ImgInfo2 文本列交给 VFS 的既有尝试。只在版本名与代码同时匹配 8.0.79/3183 时解析本组接口。启用、失败行为与诊断见适配手册同日章节，通知上的真实清晰度待验。
+APKMirror base SHA-256 为 `90096f785f1227f5456f3d099ea9855822d5601754565de5dc45ab5c1df7e3f0`。在 `.debug-artifacts/wechat-same-name-profile-probing/apkmirror-8079/3183-sources/sources/nw5/` 的 x.java、e0.java、y.java 核对静态方法 `nw5.e0.valueOf(String): nw5.e0`、`nw5.x.a(com.tencent.mm.storage.e9,nw5.e0): nw5.x`、`nw5.y.g(nw5.x,java.lang.Boolean,boolean,int,java.lang.Object): java.lang.String`。传入 MID_IMAGE 和 (descriptor,null,false,3,null)。y.g 根据消息资源描述符检查 VFS，并可委托图片存储服务解析路径。该路径独立于直接把 ImgInfo2 文本列交给 VFS 的既有尝试。只在版本名与代码同时匹配 8.0.79/3183 时解析本组接口。启用、失败行为与诊断见`WeChatImageDownloader` 和[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)，通知上的真实清晰度待验。

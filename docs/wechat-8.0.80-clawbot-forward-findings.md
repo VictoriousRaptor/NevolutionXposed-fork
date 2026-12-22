@@ -57,7 +57,7 @@
 
 原始 DEX 对应本篇首节的三份样本。转发标记来自 `ForwardFeatureService` 和 `com.tencent.mm.ui.transmit.MsgRetransmitUI` 注册的操作 UIC，对应单独转发和经旧转发入口进入 MVVM 选人页的路径。模块在页头读取 Intent 之前补上 `KEY_IS_SUPPORT_FORWARD_TO_CLAWBOT`，并仅对传入 `com.tencent.mm.repairer.config.chatbot.RepairerConfigShowWeClawBotEntrance` 的配置读取返回开启值 `1`。微信继续检查已绑定且有效的本地机器人联系人。普通收件人和搜索的排除集合，以及 `clicfg_forward_to_clawbot_contact` 控制的 ZIP 分支，继续使用原生逻辑。
 
-版本门禁、运行时诊断和回归场景见 [版本适配手册](wechat-version-adaptation-playbook.md)。
+版本门禁、运行时诊断和回归场景见 [微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)。
 
 ## 去掉随原内容附发的文字摘要
 

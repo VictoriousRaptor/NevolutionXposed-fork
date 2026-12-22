@@ -10,7 +10,7 @@
 
 - [x] Add and run host regressions for a blocked package lookup, protected/public ApplicationInfo constructors, missing signatures and constructor failures; observe failure before implementation.
 - [x] Implement the constructor helper, framework ApplicationInfo accessor and preview call sites. Update framework regressions to pass module information explicitly and add a nonexistent-package scenario without modifying global application context.
-- [x] Update the adaptation playbook and image-preview documentation, distinguishing host checks, compiled framework tests and unperformed device validation.
+- [x] Update the adapt-wechat skill and image-preview documentation, distinguishing host checks, compiled framework tests and unperformed device validation.
 - [x] Run offline testDebugUnitTest, assembleDebugAndroidTest and assembleRelease with requireReleaseSigning=true and the existing local signing environment. Check API 26 manifest floor, release debuggability, certificate and APK alignment.
 - [ ] Review every staged file and diff for scope, baseline preservation, secrets, private paths, identifiers and author/committer noreply identity. Commit the repair and existing appearance changes to master. Do not push or install.
 - [ ] Report commit, changed files, tests, signed APK and remaining runtime coverage; mark the thread goal complete. On a blocking failure, write the local night-queue report with completed work and next action.

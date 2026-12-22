@@ -25,7 +25,7 @@ import static org.junit.Assert.assertTrue;
  * breaks the notification reply button on a supported version.
  *
  * <p>Adding a profile for a new WeChat version means adding its mapping assertion here,
- * see docs/wechat-version-adaptation-playbook.md.
+ * see .agents/skills/adapt-wechat/SKILL.md.
  */
 public class WeChatReplyProfileTest {
 
