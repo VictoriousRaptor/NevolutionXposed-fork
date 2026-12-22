@@ -1,5 +1,7 @@
 # 通知内置表情映射与 Unicode 占位符调查
 
+[微信 8.0.81 / 3240 平板核对记录](wechat-8.0.81-findings.md)中，通知范围改为 notification.c0.h，末尾新增 int[] 和 boolean，去优化该直接调用者。旧版 m0.a 仍按旧签名解析。
+
 ## 微信 8.0.80 / 3200
 
 新版通知构建方法接收 storage.f9，直接调用 smiley.g.d(String)。完整描述符和验证范围见 [8.0.80 核对记录](wechat-8.0.80-findings.md)。

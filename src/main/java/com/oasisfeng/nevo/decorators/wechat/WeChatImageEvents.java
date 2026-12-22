@@ -39,13 +39,14 @@ final class WeChatImageEvents {
 		}
 	}
 
-	private static MidImagePath resolveMidImage(ClassLoader loader, Resolved resolved, String resourcePackage) throws ReflectiveOperationException {
+	static MidImagePath resolveMidImage(ClassLoader loader, Resolved resolved, WeChatImageProfile profile) throws ReflectiveOperationException {
+		String resourcePackage = profile.resourcePackage;
 		Class<?> descriptor = Class.forName(resourcePackage + ".x", false, loader);
 		Class<?> kind = Class.forName(resourcePackage + ".e0", false, loader);
 		if (!kind.isEnum()) throw new IllegalStateException("Invalid image kind");
 		Object mid = WeChatReflect.staticMethod(kind, "valueOf", kind, String.class).invoke(null, "MID_IMAGE");
 		Method create = WeChatReflect.staticMethod(descriptor, "a", descriptor, resolved.pathMethod.getParameterTypes()[0], kind);
-		Method path = WeChatReflect.staticMethod(Class.forName(resourcePackage + ".y", false, loader), "g", String.class,
+		Method path = WeChatReflect.staticMethod(Class.forName(resourcePackage + ".y", false, loader), profile.midPathMethod(), String.class,
 				descriptor, Boolean.class, boolean.class, int.class, Object.class);
 		return event -> {
 			Object message = event.message.get();
@@ -83,7 +84,7 @@ final class WeChatImageEvents {
 			Resolved resolved = resolvedByLabel.get(profile.label);
 			if (resolved == null) resolved = resolve(profile, resolver);
 			if (choice.kind == WeChatProfileSelector.MatchKind.EXACT && profile.resourcePackage != null) {
-				try { midImagePath = resolveMidImage(loader, resolved, profile.resourcePackage); }
+				try { midImagePath = resolveMidImage(loader, resolved, profile); }
 				catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
 					log("mid_path_unavailable", "type=" + failure.getClass().getSimpleName());
 				}

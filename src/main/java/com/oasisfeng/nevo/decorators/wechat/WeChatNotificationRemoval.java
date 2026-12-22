@@ -1,5 +1,8 @@
 package com.oasisfeng.nevo.decorators.wechat;
 
+import android.app.PendingIntent;
+import android.os.Bundle;
+import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
 
 import java.util.concurrent.atomic.AtomicLong;
@@ -20,6 +23,13 @@ public final class WeChatNotificationRemoval {
 		long token;
 		do token = TOKENS.incrementAndGet(); while (token == 0);
 		return token;
+	}
+
+	public static PendingIntent nativeReadAction(Bundle extras) {
+		Bundle extensions = extras.getBundle("android.car.EXTENSIONS");
+		Bundle conversation = extensions == null ? null : extensions.getBundle("car_conversation");
+		Parcelable action = conversation == null ? null : conversation.getParcelable("on_read");
+		return action instanceof PendingIntent ? (PendingIntent) action : null;
 	}
 
 	public static boolean shouldResetRound(final int reason) {

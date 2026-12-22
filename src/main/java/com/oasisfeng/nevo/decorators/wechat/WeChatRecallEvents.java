@@ -59,6 +59,7 @@ final class WeChatRecallEvents {
         private static final Profile WX79 = new Profile("8.0.79/3182", "com.tencent.mm.storage.e9", "en.js", "I0", "N0");
         private static final Profile WX79_3183 = WX79.withLabel("8.0.79/3183");
         private static final Profile WX79_3200 = new Profile("8.0.79/3200", "com.tencent.mm.storage.e9", "fm.js", "H0", "N0");
+        private static final Profile WX81_3240 = new Profile("8.0.81/3240", "com.tencent.mm.storage.i9", "qm.ls", "G0", "N0");
         private static final Profile WX80_3220 = new Profile("8.0.80/3220", "com.tencent.mm.storage.f9", "im.hs", "G0", "O0");
         private static final Profile WX80 = new Profile("8.0.80/3200", "com.tencent.mm.storage.f9", "in.hs", "I0", "P0");
         private static final Profile WX80_3202 = WX80.withLabel("8.0.80/3202");
@@ -67,6 +68,7 @@ final class WeChatRecallEvents {
         private static final Profile WX77_3160 = new Profile("8.0.77/3160", "com.tencent.mm.storage.e9", "fm.fs", "K0", "Q0");
         private static final Profile WX77_3141 = new Profile("8.0.77/3141", "com.tencent.mm.storage.e9", "en.gs", "J0", "N0");
         static final List<WeChatProfileSelector.Candidate<Profile>> CANDIDATES = Arrays.asList(
+                candidate(WX81_3240, "8.0.81", 3240),
                 candidate(WX80_3220, "8.0.80", 3220), candidate(WX80, "8.0.80", 3200), candidate(WX80_3202, "8.0.80", 3202),
                 candidate(WX79, "8.0.79", 3182), candidate(WX79_3183, "8.0.79", 3183),
                 candidate(WX79_3200, "8.0.79", 3200), candidate(WX72, "8.0.72", 3085),

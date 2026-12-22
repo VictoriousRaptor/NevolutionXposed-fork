@@ -18,7 +18,7 @@ import io.github.libxposed.api.XposedInterface;
 /** Keeps the native ClawBot entry available in WeChat's forwarding picker. */
 public final class WeChatClawBotForward {
     private static final String TAG = "WeChat.ClawBotForward";
-    private static final String HEADER = "com.tencent.mm.ui.mvvm.uic.conversation.recent.d0";
+    private static final String RECENT = "com.tencent.mm.ui.mvvm.uic.conversation.recent.";
     private static final String ENTRANCE_CONFIG =
             "com.tencent.mm.repairer.config.chatbot.RepairerConfigShowWeClawBotEntrance";
     static final String ACTIONS = "key_intent_action_uic_list";
@@ -29,19 +29,23 @@ public final class WeChatClawBotForward {
 
     private WeChatClawBotForward() {}
 
-    record Profile(String headerMethod, String state, String forwardAction, String gateOwner, String gateMethod,
+    record Profile(String header, String headerMethod, String state, String forwardAction, String gateOwner, String gateMethod,
                    String configOwner, String configMethod, String configParameter) {}
 
-    private static final Profile PHONE = new Profile("H7", "lt5.n0", "r90.b0", "om0.p3", "Zj",
+    private static final Profile PHONE = new Profile("d0", "H7", "lt5.n0", "r90.b0", "om0.p3", "Zj",
             "ud2.d", "Xj", "jf5.e");
-    private static final Profile TABLET = new Profile("J7", "fs5.n0", "o80.b0", "jl0.p3", "Wj",
+    private static final Profile TABLET = new Profile("d0", "J7", "fs5.n0", "o80.b0", "jl0.p3", "Wj",
             "rc2.d", "Vj", "ee5.e");
 
+    private static final Profile TABLET_81 = new Profile("e0", "R7", "bx5.n0", "r90.b0", "rm0.p3", "pk",
+            "mf2.d", "nk", "aj5.e");
+
     static Profile profile(String version, long code) {
-        return selectBuild(version, code, PHONE, TABLET);
+        return selectBuild(version, code, PHONE, TABLET, TABLET_81);
     }
 
-    static <T> T selectBuild(String version, long code, T phone, T tablet) {
+    static <T> T selectBuild(String version, long code, T phone, T tablet, T tablet81) {
+        if ("8.0.81".equals(version) && code == 3240) return tablet81;
         if (!"8.0.80".equals(version)) return null;
         if (code == 3200 || code == 3202) return phone;
         if (code == 3220) return tablet;
@@ -51,7 +55,7 @@ public final class WeChatClawBotForward {
     record Resolved(Method header, Method activity, Method gate, Method config, Class<?> entranceConfig) {}
 
     static Resolved resolve(Profile profile, ClassLoader loader) throws ReflectiveOperationException {
-        Class<?> header = Class.forName(HEADER, false, loader);
+        Class<?> header = Class.forName(RECENT + profile.header(), false, loader);
         Method render = WeChatReflect.declaredMethod(header, profile.headerMethod(), void.class, false,
                 Class.forName(profile.state(), false, loader), boolean.class);
         Class.forName(profile.forwardAction(), false, loader);

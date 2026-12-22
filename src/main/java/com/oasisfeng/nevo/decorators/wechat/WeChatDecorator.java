@@ -78,7 +78,7 @@ public class WeChatDecorator extends NevoDecoratorService {
 
 	public static class Local extends LocalDecorator {
 		private record ReadTarget(Conversation conversation, long token) {}
-		private static final WeChatProfileSelector PROFILE_SELECTOR = new WeChatProfileSelector(3);
+		private static final WeChatProfileSelector PROFILE_SELECTOR = new WeChatProfileSelector(4);
 		public static WeChatProfileSelector profileSelector() { return PROFILE_SELECTOR; }
 		private WeChatProfileSelector.Cache mProfileCache;
 		public void configureProfileCache(WeChatProfileSelector.Cache cache) { mProfileCache = cache; }
@@ -619,7 +619,9 @@ public class WeChatDecorator extends NevoDecoratorService {
 
 			final Bundle extras = n.extras;
 			final Notification.CarExtender.UnreadConversation originalCar = new Notification.CarExtender(n).getUnreadConversation();
-			if (originalCar != null) n.deleteIntent = originalCar.getReadPendingIntent();
+			final android.app.PendingIntent nativeRead = originalCar == null
+					? WeChatNotificationRemoval.nativeReadAction(extras) : originalCar.getReadPendingIntent();
+			if (nativeRead != null) n.deleteIntent = nativeRead;
 			CharSequence title = extras.getCharSequence(Notification.EXTRA_TITLE);
 			if (extras.getBoolean(NotificationMessages.STORED) && extras.getString(NotificationMessages.TITLE) != null)
 				title = extras.getString(NotificationMessages.TITLE);

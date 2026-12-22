@@ -5,8 +5,6 @@ import android.app.Notification;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Bundle;
-import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
@@ -69,14 +67,11 @@ final class NotificationRemovalRead {
             Notification notification, int reason, long token) {
         if (!shouldRequest(reason, notification.flags, token)) return false;
         try {
-            Bundle extensions = notification.extras.getBundle("android.car.EXTENSIONS");
-            Bundle conversation = extensions == null ? null : extensions.getBundle("car_conversation");
-            Parcelable nativeRead = conversation == null ? null : conversation.getParcelable("on_read");
-            if (!(nativeRead instanceof PendingIntent)) {
+            PendingIntent action = WeChatNotificationRemoval.nativeReadAction(notification.extras);
+            if (action == null) {
                 skipped("missing_native_action");
                 return false;
             }
-            PendingIntent action = (PendingIntent) nativeRead;
             if (!sameCreator(removed.getPackageName(), removed.getUid(), action.getCreatorPackage(), action.getCreatorUid())) {
                 skipped("creator_mismatch");
                 return false;

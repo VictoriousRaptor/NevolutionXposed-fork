@@ -24,13 +24,19 @@ final class WeChatReadEvents {
     private volatile String lastHookFailureType;
 
     static boolean supports(String versionName, long versionCode) {
-        return "8.0.80".equals(versionName) && (versionCode == 3200 || versionCode == 3202 || versionCode == 3220)
+        return "8.0.81".equals(versionName) && versionCode == 3240
+                || "8.0.80".equals(versionName) && (versionCode == 3200 || versionCode == 3202 || versionCode == 3220)
                 || "8.0.79".equals(versionName) && (versionCode == 3182 || versionCode == 3183);
     }
 
     static Method resolve(String versionName, NameResolver resolver) throws ClassNotFoundException, NoSuchMethodException {
-        Class<?> owner = resolver.find("8.0.80".equals(versionName) ? "com.tencent.mm.storage.m4" : "com.tencent.mm.storage.l4");
-        Method method = owner.getDeclaredMethod("b0", String.class);
+        String storage = switch (versionName) {
+            case "8.0.81" -> "n4";
+            case "8.0.80" -> "m4";
+            default -> "l4";
+        };
+        Class<?> owner = resolver.find("com.tencent.mm.storage." + storage);
+        Method method = owner.getDeclaredMethod("8.0.81".equals(versionName) ? "e0" : "b0", String.class);
         validate(method);
         method.setAccessible(true);
         return method;
@@ -131,7 +137,7 @@ final class WeChatReadEvents {
 
     private static void validate(Method method) throws NoSuchMethodException {
         int modifiers = method.getModifiers();
-        if (!"b0".equals(method.getName()) || method.getReturnType() != boolean.class
+        if ((!"b0".equals(method.getName()) && !"e0".equals(method.getName())) || method.getReturnType() != boolean.class
                 || !Modifier.isPublic(modifiers) || Modifier.isStatic(modifiers) || Modifier.isAbstract(modifiers)
                 || method.getParameterCount() != 1 || method.getParameterTypes()[0] != String.class)
             throw new NoSuchMethodException("Unexpected conversation read signature");

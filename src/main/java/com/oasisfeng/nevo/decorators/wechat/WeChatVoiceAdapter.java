@@ -17,7 +17,14 @@ final class WeChatVoiceAdapter {
 
     record Profile(String account, String voice, String payload, String cacheGet,
                    String serverGet, String senderGet, String fileGet, String registry, String media,
-                   String mediaContract, String resource, Layout layout) {}
+                   String mediaContract, String resource, Layout layout, String voiceGet, String vfs, String input, String output) {
+        Profile(String account, String voice, String payload, String cacheGet, String serverGet,
+                String senderGet, String fileGet, String registry, String media, String mediaContract,
+                String resource, Layout layout) {
+            this(account, voice, payload, cacheGet, serverGet, senderGet, fileGet, registry, media,
+                    mediaContract, resource, layout, cacheGet, "com.tencent.mm.vfs.z6", "z8", "a9");
+        }
+    }
 
     record Layout(String message, String talker, String cacheStore, String record, String cacheFactory,
                   String voiceStore, String voiceInfo, String voiceFactory, String path) {}
@@ -26,6 +33,11 @@ final class WeChatVoiceAdapter {
     private static final Layout WX80 = new Layout("f9", "P0", "lb", "kb", "Ij", "n1", "d1", "Kj", "kk");
 
     static Profile profile(String name, long code) {
+        if ("8.0.81".equals(name) && code == 3240)
+            return new Profile("o61.z1", "j91.w0", "qm", "x1", "G0", "C0", "B0",
+                    "dn5", "pd0.b", "et3.u0", "i06",
+                    new Layout("i9", "N0", "tb", "sb", "Sj", "n1", "d1", "Yj", "Ak"),
+                    "E1", "com.tencent.mm.vfs.d7", "b9", "c9");
         if ("8.0.80".equals(name) && code == 3220)
             return new Profile("w41.z1", "q71.w0", "im", "E1", "G0", "A0", "z0",
                     "fi5", "mc0.b", "ep3.u0", "jv5",
@@ -210,7 +222,7 @@ final class WeChatVoiceAdapter {
             Class<?> voiceStore = Class.forName(voicePackage + "." + p.layout.voiceStore, false, loader);
             Class<?> info = Class.forName(voicePackage + "." + p.layout.voiceInfo, false, loader);
             voiceInfo = WeChatReflect.staticMethod(Class.forName(p.voice, false, loader), p.layout.voiceFactory, voiceStore);
-            voiceInfoGet = WeChatReflect.concreteMethod(voiceStore, p.cacheGet, info, String.class);
+            voiceInfoGet = WeChatReflect.concreteMethod(voiceStore, p.voiceGet, info, String.class);
             infoFile = WeChatReflect.instanceField(info, "b", String.class);
             infoTalker = WeChatReflect.instanceField(info, "x", String.class);
             infoLocal = WeChatReflect.instanceField(info, "m", long.class);
@@ -230,7 +242,7 @@ final class WeChatVoiceAdapter {
             service = WeChatReflect.staticMethod(Class.forName(p.registry + ".n0", false, loader), "c",
                     Class.forName(p.registry + ".m", false, loader), Class.class);
             path = WeChatReflect.concreteMethod(media, p.layout.path, String.class, descriptorType, String.class, boolean.class);
-            Class<?> vfs = Class.forName("com.tencent.mm.vfs.z6", false, loader);
+            Class<?> vfs = Class.forName(p.vfs, false, loader);
             exists = WeChatReflect.staticMethod(vfs, "j", boolean.class, String.class);
             size = WeChatReflect.staticMethod(vfs, "k", long.class, String.class);
             Class<?> eventType = Class.forName("com.tencent.mm.autogen.events.ExtTranslateVoiceEvent", false, loader);
@@ -238,8 +250,8 @@ final class WeChatVoiceAdapter {
             if (eventType.getSuperclass() != base) throw new NoSuchMethodException("Event base");
             event = eventType.getConstructor();
             publish = WeChatReflect.concreteMethod(base, "e", boolean.class);
-            Class<?> in = Class.forName(p.payload + ".z8", false, loader);
-            Class<?> out = Class.forName(p.payload + ".a9", false, loader);
+            Class<?> in = Class.forName(p.payload + "." + p.input, false, loader);
+            Class<?> out = Class.forName(p.payload + "." + p.output, false, loader);
             input = WeChatReflect.instanceField(eventType, "g", in);
             output = WeChatReflect.instanceField(eventType, "h", out);
             inputFile = WeChatReflect.instanceField(in, "a", String.class);

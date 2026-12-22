@@ -1,5 +1,7 @@
 # WeChat notification reply compatibility
 
+[微信 8.0.81 / 3240 平板核对记录](wechat-8.0.81-findings.md)中，回复接收器使用 a3.s1.b(Intent)，车载门禁按 rv1.a.d、f、b 顺序核对。仅含 on_read 的部分车载会话也保留已读动作，缺少动作时不覆盖已有 deleteIntent。
+
 ## 微信 8.0.80 / 3200
 
 新版接收器调用 a3.s1 和 bu1.a，8.0.79 同号构建继续使用原映射。完整描述符和验证范围见 [8.0.80 核对记录](wechat-8.0.80-findings.md)。

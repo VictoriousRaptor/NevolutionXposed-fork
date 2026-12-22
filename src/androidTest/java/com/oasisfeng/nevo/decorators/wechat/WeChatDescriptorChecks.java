@@ -29,7 +29,12 @@ final class WeChatDescriptorChecks {
             WeChatAvatar.resolve(v.type("com.tencent.mm.modelavatar.g"), Bitmap.class);
             v.checks++;
         }
-        WeChatImageEvents.resolve(p, v::type); v.checks++;
+        WeChatImageEvents.Resolved images = WeChatImageEvents.resolve(p, v::type);
+        v.checks++;
+        if (p.resourcePackage != null) {
+            WeChatImageEvents.resolveMidImage(v.loader, images, p);
+            v.checks++;
+        }
         WeChatImageDownloader.resolve(p, v::type); v.checks++;
         if (WeChatReadEvents.supports(info.versionName, versionCode)) {
             WeChatReadEvents.resolve(info.versionName, v::type);
@@ -46,7 +51,7 @@ final class WeChatDescriptorChecks {
         if (WeChatEmojiHooks.supports(info.versionName, versionCode)) {
             if (!WeChatEmojiHooks.selectCandidate(WeChatProfileSelector.BuildId.fromPackageInfo(info),
                     WeChatDecorator.Local.profileSelector(), null,
-                    v.type("com.tencent.mm.smiley.g"), v.type("com.tencent.mm.booter.notification.m0"), v.type(p.message)))
+                    v.type("com.tencent.mm.smiley.g"), v.type(WeChatEmojiHooks.notificationClass(info.versionName)), v.type(p.message)))
                 throw new AssertionError("Emoji production profile did not resolve");
             v.checks++;
         }

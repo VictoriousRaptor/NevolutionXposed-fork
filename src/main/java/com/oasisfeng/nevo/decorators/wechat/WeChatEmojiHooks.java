@@ -23,7 +23,7 @@ public final class WeChatEmojiHooks {
     private static final String TAG = "WeChat.Emoji";
     private static boolean installed;
 
-    private record Profile(String versionName, long[] verifiedCodes, String messageClass) {
+    private record Profile(String versionName, long[] verifiedCodes, String messageClass, String builder) {
         boolean supports(long code) {
             for (long verified : verifiedCodes) if (verified == code) return true;
             return false;
@@ -31,8 +31,9 @@ public final class WeChatEmojiHooks {
     }
 
     private static final List<Profile> PROFILES = List.of(
-            new Profile("8.0.80", new long[]{3200, 3202, 3220}, "com.tencent.mm.storage.f9"),
-            new Profile("8.0.79", new long[]{3182, 3183, 3200}, "com.tencent.mm.storage.e9"));
+            new Profile("8.0.81", new long[]{3240}, "com.tencent.mm.storage.i9", "c0"),
+            new Profile("8.0.80", new long[]{3200, 3202, 3220}, "com.tencent.mm.storage.f9", "m0"),
+            new Profile("8.0.79", new long[]{3182, 3183, 3200}, "com.tencent.mm.storage.e9", "m0"));
 
     private WeChatEmojiHooks() {}
 
@@ -66,23 +67,31 @@ public final class WeChatEmojiHooks {
                 "emoji-" + label, profile.versionName, candidateCode, label);
         AtomicReference<Method[]> resolved = new AtomicReference<>();
         boolean matched = selector.select("emoji", build, Collections.singletonList(candidate), ignored -> {
-            resolved.set(resolve(emoji, notifications, message));
+            resolved.set(resolve(profile, emoji, notifications, message));
             return true;
         }, cache).profile != null;
         if (!matched) return null;
         try {
             Method[] cached = resolved.get();
-            return cached != null ? cached : resolve(emoji, notifications, message);
+            return cached != null ? cached : resolve(profile, emoji, notifications, message);
         } catch (NoSuchMethodException unavailable) {
             return null;
         }
     }
 
-    private static Method[] resolve(Class<?> emoji, Class<?> notifications, Class<?> message)
+    static String notificationClass(String version) {
+        return "com.tencent.mm.booter.notification." + profileFor(version).builder;
+    }
+
+    private static Method[] resolve(Profile profile, Class<?> emoji, Class<?> notifications, Class<?> message)
             throws NoSuchMethodException {
         return new Method[] {
                 WeChatReflect.declaredMethod(emoji, "d", String.class, false, String.class),
-                WeChatReflect.declaredMethod(notifications, "a", void.class, false, message, long.class,
+                "c0".equals(profile.builder)
+                        ? WeChatReflect.declaredMethod(notifications, "h", void.class, false, message, long.class,
+                                boolean.class, boolean.class, String.class, int.class, String.class, String.class,
+                                Intent.class, boolean.class, int[].class, boolean.class)
+                        : WeChatReflect.declaredMethod(notifications, "a", void.class, false, message, long.class,
                         boolean.class, boolean.class, String.class, int.class, String.class, String.class,
                         Intent.class, boolean.class)
         };
@@ -102,7 +111,7 @@ public final class WeChatEmojiHooks {
                 return;
             }
             Class<?> emoji = Class.forName("com.tencent.mm.smiley.g", false, loader);
-            Class<?> notifications = Class.forName("com.tencent.mm.booter.notification.m0", false, loader);
+            Class<?> notifications = Class.forName(notificationClass(build.versionName), false, loader);
             Class<?> message = Class.forName(profile.messageClass, false, loader);
             Method[] methods = resolveCandidate(build, selector, cache, emoji, notifications, message);
             if (methods == null) {

@@ -47,6 +47,12 @@ final class WeChatImageProfile {
         download = source.download; callback = source.callback;
     }
 
+    private static final WeChatImageProfile WX81_3240 = new WeChatImageProfile("8.0.81/3240",
+            new Thumbnail("zk5.z", "iv3.g", "dc0.l", "cl5.b", "k71.e", "rb0.d",
+                    "y71.k0", "z4", "com.tencent.mm.vfs.d7", "f", "i06", false),
+            new Message("com.tencent.mm.storage.i9", "N0", "C0", "G0"),
+            new Download("jr0.i1", "jr0.a0", "el5.k0", "x", "f", "dn5.n0", "dn5.m",
+                    "pb0.y", "ob0.e", "Yj", "pb0.x", "y71.j", "pb0.w"));
     private static final WeChatImageProfile WX80_3220 = new WeChatImageProfile("8.0.80/3220",
             new Thumbnail("bg5.z", "fr3.g", "ab0.l", "eg5.b", "s51.e", "oa0.d",
                     "g61.k0", "i4", "com.tencent.mm.vfs.z6", "f", "jv5", false),
@@ -93,6 +99,7 @@ final class WeChatImageProfile {
                     "pa0.y", "oa0.e", "ej", "pa0.x", "x51.j", "pa0.w"));
 
     static final List<WeChatProfileSelector.Candidate<WeChatImageProfile>> CANDIDATES = List.of(
+            candidate("8.0.81", 3240, WX81_3240, null),
             candidate("8.0.80", 3220, WX80_3220, null),
             candidate("8.0.80", 3200, WX80_3200, null),
             candidate("8.0.80", 3202, WX80_3202, "image-8.0.80/3200"),
@@ -102,6 +109,8 @@ final class WeChatImageProfile {
             candidate("8.0.72", 3085, WX72_3085, null),
             candidate("8.0.77", 3160, WX77_3160, null),
             candidate("8.0.77", 3141, WX77_3141, null));
+
+    String midPathMethod() { return this == WX81_3240 ? "h" : "g"; }
 
     static WeChatImageProfile forVersion(String name, long code) {
         if (name == null) return null;

@@ -57,6 +57,9 @@ public final class WeChatReplyProfile {
 			new String[] { "lt1.a" }, new String[] { "c", "d", "b" });
 	private static final WeChatReplyProfile RELEASE_8_0_79_3183 =
 			RELEASE_8_0_79_3182.withLabel("wechat-8.0.79/3183");
+	private static final WeChatReplyProfile RELEASE_8_0_81_3240 = new WeChatReplyProfile(
+			"wechat-8.0.81/3240", RECEIVER_CANDIDATES, new String[] { "a3.s1" },
+			new String[] { "rv1.a" }, new String[] { "d", "f", "b" });
 	private static final WeChatReplyProfile RELEASE_8_0_80_3220 = new WeChatReplyProfile(
 			"wechat-8.0.80/3220", RECEIVER_CANDIDATES, new String[] { "z2.s1" },
 			new String[] { "ys1.a" }, new String[] { "c", "d", "b" });
@@ -111,6 +114,7 @@ public final class WeChatReplyProfile {
 	/** Only APK-verified profiles participate in exact lookup and same-name experimental matching. */
 	private static final List<WeChatProfileSelector.Candidate<WeChatReplyProfile>> CANDIDATES =
 			Collections.unmodifiableList(Arrays.asList(
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_81_3240.label, "8.0.81", 3240L, RELEASE_8_0_81_3240),
 					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3220.label, "8.0.80", 3220L, RELEASE_8_0_80_3220),
 					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3200.label, "8.0.80", 3200L, RELEASE_8_0_80_3200),
 					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3202.label, "8.0.80", 3202L,

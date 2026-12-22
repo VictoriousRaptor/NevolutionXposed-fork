@@ -1,5 +1,7 @@
 # 微信 8.0.80 的 ClawBot 普通转发
 
+[微信 8.0.81 / 3240 平板核对记录](wechat-8.0.81-findings.md)中，新构建入口为 recent.e0.R7，摘要服务为 cz.a。新版完整签名单列，不复用 3220 的类名。
+
 ## 样本与范围
 
 分析使用已归档的 `com.tencent.mm` 8.0.80 `3200`、`3202`、`3220` base APK。样本来源、SHA-256 和构建对应关系见 [8.0.80 适配记录](wechat-8.0.80-findings.md)。原始 DEX 引用和定点 JADX 输出保存在忽略目录 `.debug-artifacts/wechat-8.0.80-forward-investigation/`。本次跟踪普通消息的收件人选择，验证方式为 APK 静态核对。

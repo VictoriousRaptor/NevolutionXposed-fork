@@ -29,9 +29,12 @@ public final class WeChatClawBotSummary {
                        String builder, String buildMethod, String baseMessage, String isText,
                        String direction, String talker, String isGroup) {}
 
+    record Layout(String appSend, String message, String contact, String forward, String body) {}
+    private static final Layout WX80 = new Layout("W", "f9", "z3", "f5", "a");
+
     record Profile(String service, String sendAlongside, String prepareAlongside, String sendSummary,
                    String recordTask, String recordPrepare, String callback, String appContent,
-                   String appPolicy, TextProfile text) {}
+                   String appPolicy, TextProfile text, Layout layout) {}
 
     private static final TextProfile PHONE_TEXT = new TextProfile(
             "Hj", "Ij", "Jj", "ob6.a", "ru5.d5", "Uj", "w71.s1", "w71.n1",
@@ -41,12 +44,18 @@ public final class WeChatClawBotSummary {
             "b75.f", "l", "lm.d8", "Z2", "A0", "O0", "U4");
 
     private static final Profile PHONE = new Profile("oz.a", "Kj", "Lj", "Mj",
-            "kw.u", "C", "ob6.l", "dz0.r", "ms3.p", PHONE_TEXT);
+            "kw.u", "C", "ob6.l", "dz0.r", "ms3.p", PHONE_TEXT, WX80);
     private static final Profile TABLET = new Profile("ny.a", "Hj", "Ij", "Jj",
-            "jv.u", "H", "eb6.l", "xx0.r", "hr3.p", TABLET_TEXT);
+            "jv.u", "H", "eb6.l", "xx0.r", "hr3.p", TABLET_TEXT, WX80);
+
+    private static final Profile TABLET_81 = new Profile("cz.a", "Yj", "Zj", "ak",
+            "uv.z", "C", "tg6.l", "oz0.r", "kv3.r",
+            new TextProfile("Rj", "Sj", "Tj", "tg6.a", "iy5.c5", "ik", "i81.s1", "i81.n1",
+                    "tb5.f", "b", "tm.d8", "c3", "C0", "N0", "Y4"),
+            new Layout("Z", "i9", "a4", "g5", "c"));
 
     static Profile profile(String version, long code) {
-        return WeChatClawBotForward.selectBuild(version, code, PHONE, TABLET);
+        return WeChatClawBotForward.selectBuild(version, code, PHONE, TABLET, TABLET_81);
     }
 
     record Resolved(Method sendAlongside, Method prepareAlongside, Method sendSummary, Method recordPrepare,
@@ -78,7 +87,7 @@ public final class WeChatClawBotSummary {
                 WeChatReflect.declaredMethod(service, profile.sendSummary(), boolean.class, false,
                         String.class, String.class, long.class, String.class),
                 WeChatReflect.declaredMethod(record, profile.recordPrepare(), Object.class, false, callback, continuation),
-                WeChatReflect.declaredMethod(appLogic, "W", boolean.class, true, params),
+                WeChatReflect.declaredMethod(appLogic, profile.layout.appSend, boolean.class, true, params),
                 WeChatReflect.declaredField(params, "b", String.class),
                 WeChatReflect.declaredField(params, "a", content),
                 WeChatReflect.declaredField(content, "i", int.class),
@@ -103,10 +112,10 @@ public final class WeChatClawBotSummary {
     static TextResolved resolveText(Profile profile, ClassLoader loader) throws ReflectiveOperationException {
         TextProfile text = profile.text();
         Class<?> service = Class.forName(profile.service(), false, loader);
-        Class<?> message = Class.forName("com.tencent.mm.storage.f9", false, loader);
-        Class<?> contact = Class.forName("com.tencent.mm.storage.z3", false, loader);
+        Class<?> message = Class.forName("com.tencent.mm.storage." + profile.layout.message, false, loader);
+        Class<?> contact = Class.forName("com.tencent.mm.storage." + profile.layout.contact, false, loader);
         Class<?> appCompat = Class.forName("androidx.appcompat.app.AppCompatActivity", false, loader);
-        Class<?> forward = Class.forName("com.tencent.mm.ui.chatting.f5", false, loader);
+        Class<?> forward = Class.forName("com.tencent.mm.ui.chatting." + profile.layout.forward, false, loader);
         Class<?> callback = Class.forName(text.forwardCallback(), false, loader);
         Class<?> sendManager = Class.forName(text.sendManager(), false, loader);
         Class<?> sendParams = Class.forName(text.sendParams(), false, loader);
@@ -131,7 +140,7 @@ public final class WeChatClawBotSummary {
                 WeChatReflect.declaredMethod(baseMessage, text.direction(), int.class, false),
                 WeChatReflect.declaredMethod(baseMessage, text.talker(), String.class, false),
                 WeChatReflect.declaredMethod(contact, text.isGroup(), boolean.class, true, String.class),
-                WeChatReflect.declaredMethod(editMode, "a", String.class, true, String.class, int.class, boolean.class));
+                WeChatReflect.declaredMethod(editMode, profile.layout.body, String.class, true, String.class, int.class, boolean.class));
     }
 
     public static synchronized void install(Context context, ClassLoader loader, BooleanSupplier enabled,
