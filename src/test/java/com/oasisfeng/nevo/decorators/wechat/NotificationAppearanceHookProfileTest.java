@@ -106,6 +106,41 @@ public class NotificationAppearanceHookProfileTest {
         assertNull(image(WrongHasFlagsViews.class).reapply);
     }
 
+    @Test public void imageTemplatesSelectParentAndInsetByActualLayout() {
+        java.util.Map<String, Integer> layouts = java.util.Map.of(
+                "notification_template_material_conversation", 1,
+                "notification_2025_template_expanded_conversation", 2,
+                "notification_2025_template_expanded_messaging", 3,
+                "notification_template_expanded_conversation", 4,
+                "notification_template_expanded_messaging", 5);
+        java.util.function.ToIntFunction<String> lookup = name -> layouts.getOrDefault(name, 0);
+
+        WeChatNotificationAppearance.ImageTemplate material = WeChatNotificationAppearance.imageTemplate(1, lookup);
+        assertEquals("notification_action_list_margin_target", material.parent());
+        assertEquals("conversation_content_start", material.inset());
+
+        for (int id : new int[]{2, 3}) {
+            WeChatNotificationAppearance.ImageTemplate modern2025 = WeChatNotificationAppearance.imageTemplate(id, lookup);
+            assertEquals("notification_main_column", modern2025.parent());
+            assertEquals("notification_2025_content_margin_start", modern2025.inset());
+        }
+        for (int id : new int[]{4, 5}) {
+            WeChatNotificationAppearance.ImageTemplate android17 = WeChatNotificationAppearance.imageTemplate(id, lookup);
+            assertEquals("notification_main_column", android17.parent());
+            assertEquals("notification_content_margin_start", android17.inset());
+        }
+        for (int id : new int[]{0, 99}) {
+            WeChatNotificationAppearance.ImageTemplate fallback = WeChatNotificationAppearance.imageTemplate(id, lookup);
+            assertEquals("notification_main_column", fallback.parent());
+            assertNull(fallback.inset());
+        }
+        // Missing Material/2025 layouts resolve to 0 on Android 17 and must not falsely match layoutId 0.
+        WeChatNotificationAppearance.ImageTemplate zeroOnAndroid17 = WeChatNotificationAppearance.imageTemplate(0,
+                name -> "notification_template_expanded_conversation".equals(name) ? 4 : 0);
+        assertEquals("notification_main_column", zeroOnAndroid17.parent());
+        assertNull(zeroOnAndroid17.inset());
+    }
+
     @Test public void imageMessageRootsRequireTheExactRemotableSetter() {
         for (Class<?> root : new Class<?>[]{WrongDataReturn.class, StaticData.class, UnannotatedData.class}) {
             NotificationAppearanceHookProfile.Image profile = NotificationAppearanceHookProfile.image(

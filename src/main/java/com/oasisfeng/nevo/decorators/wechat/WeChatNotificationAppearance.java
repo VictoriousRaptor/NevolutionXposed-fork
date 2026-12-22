@@ -14,7 +14,9 @@ import androidx.core.app.NotificationCompat;
 
 import com.oasisfeng.nevo.xposed.R;
 
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.ToIntFunction;
 
 import static com.oasisfeng.nevo.sdk.NevoDecoratorService.TEMPLATE_MESSAGING;
 
@@ -27,6 +29,31 @@ final class WeChatNotificationAppearance {
             "header_text_divider", "header_text_secondary_divider"
     };
     private static final ConcurrentHashMap<String, Integer> ANDROID_IDS = new ConcurrentHashMap<>();
+
+    /** Parent receiving the appended picture, and the framework dimension of the message start in that template. */
+    record ImageTemplate(String layout, String parent, String inset) {}
+    private static final ImageTemplate DEFAULT_IMAGE_TEMPLATE = new ImageTemplate(null, "notification_main_column", null);
+    // Each inset is the width of the template's own message icon column, so OEM dimensions and density follow it.
+    private static final List<ImageTemplate> IMAGE_TEMPLATES = List.of(
+            // Material ConversationLayout keeps the message list directly in the action margin container.
+            new ImageTemplate("notification_template_material_conversation",
+                    "notification_action_list_margin_target", "conversation_content_start"),
+            new ImageTemplate("notification_2025_template_expanded_conversation",
+                    "notification_main_column", "notification_2025_content_margin_start"),
+            new ImageTemplate("notification_2025_template_expanded_messaging",
+                    "notification_main_column", "notification_2025_content_margin_start"),
+            // Android 17 dropped the 2025 prefix from the redesigned templates and their dimensions.
+            new ImageTemplate("notification_template_expanded_conversation",
+                    "notification_main_column", "notification_content_margin_start"),
+            new ImageTemplate("notification_template_expanded_messaging",
+                    "notification_main_column", "notification_content_margin_start"));
+
+    static ImageTemplate imageTemplate(int layout, ToIntFunction<String> layoutId) {
+        if (layout == 0) return DEFAULT_IMAGE_TEMPLATE;
+        for (ImageTemplate template : IMAGE_TEMPLATES)
+            if (layout == layoutId.applyAsInt(template.layout())) return template;
+        return DEFAULT_IMAGE_TEMPLATE;
+    }
 
     @SuppressLint("DiscouragedApi") // Framework notification resource IDs are private and invariant per process.
     private static int androidId(Resources resources, String type, String name) {
@@ -144,7 +171,8 @@ final class WeChatNotificationAppearance {
                                              ApplicationInfo moduleInfo, Notification notification)
             throws ReflectiveOperationException {
         if (!isMessaging(notification)) return original;
-        int column = androidId(resources, "id", "notification_main_column");
+        ImageTemplate template = imageTemplate(original.getLayoutId(), name -> androidId(resources, "layout", name));
+        int column = androidId(resources, "id", template.parent());
         if (column == 0) return original;
         RemoteViews result = original.clone();
         // SystemUI may reapply onto the previous view tree: remove our old image before adding one.
@@ -173,17 +201,12 @@ final class WeChatNotificationAppearance {
         // NotificationManager may offload the bitmap and retain only a URI-backed picture icon.
         if (bitmap != null) image.setImageViewBitmap(R.id.wechat_preview_image, bitmap);
         else image.setImageViewIcon(R.id.wechat_preview_image, pictureIcon);
-        // The 2025 MessagingStyle body is inset from the card edge, but children appended here are not.
-        // Use the framework's own content inset so OEM dimensions and RTL follow the surrounding message.
-        int conversation = androidId(resources, "layout", "notification_2025_template_expanded_conversation");
-        int messaging = androidId(resources, "layout", "notification_2025_template_expanded_messaging");
-        if (original.getLayoutId() == conversation || original.getLayoutId() == messaging) {
-            int insetId = androidId(resources, "dimen", "notification_2025_content_margin_start");
-            if (insetId != 0) {
-                int inset = resources.getDimensionPixelSize(insetId);
-                boolean rtl = resources.getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-                image.setViewPadding(R.id.wechat_preview_block, rtl ? 0 : inset, 0, rtl ? inset : 0, 0);
-            }
+        // The message body is inset by its own icon column; children appended to the parent are not.
+        int insetId = template.inset() == null ? 0 : androidId(resources, "dimen", template.inset());
+        if (insetId != 0) {
+            int inset = resources.getDimensionPixelSize(insetId);
+            boolean rtl = resources.getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            image.setViewPadding(R.id.wechat_preview_block, rtl ? 0 : inset, 0, rtl ? inset : 0, 0);
         }
         // Apply text replacement and picture addition together; never alter the source notification while a worker resolves.
         result.setBundle(messagingRoot, "setData", display.throughImage());

@@ -1,5 +1,9 @@
 # 微信通知外观
 
+[微信 8.0.81 / 3240 平板核对记录](wechat-8.0.81-findings.md)中，Android 16 平板同时提供 2025 和 Material 资源。按实际 RemoteViews 布局选择，notification_template_material_conversation 的图片挂到 notification_action_list_margin_target，material_big_messaging 仍用 notification_main_column。Android 16（API 36）的 Material 会话模板在正文子视图上设置 `conversation_content_start`，外层容器没有这段缩进。初次切换容器后图片从卡片起点绘制，实测起点 0 px，系统正文起始边距 157 px。首轮修复只为 API 36 的这张模板按系统资源给预览块补起始侧 padding，RTL 使用右侧。框架回归按根视图坐标检查私聊和群聊图片起点，并检查标题、缩放、重复应用和清除。目标平板该轮修复后 109 项通过，0 跳过。
+
+后续审查改为不按 API 版本门禁，统一按实际 layoutId 查模板表。SDK android-34、36、36.1 的 Material 会话布局结构相同，且消息组图标列宽度都是 `conversation_content_start`；原先的 API 36 门禁会让 API 31–35 的图片挂进新容器却贴卡片左缘。模板表现为：Material 会话 → `notification_action_list_margin_target` + `conversation_content_start`；2025 展开会话/消息 → `notification_main_column` + `notification_2025_content_margin_start`；SDK android-37.2 中去掉 `2025` 前缀的 `notification_template_expanded_conversation`/`_messaging` → `notification_main_column` + `notification_content_margin_start`（该 SDK 的 `notification_messaging_group` 图标列即用此尺寸）；其余（含 Material 普通消息模板）仍挂 `notification_main_column` 且不补边距。早期 Android 17 真机仍返回 `notification_2025_*` 模板，已由 2025 条目覆盖；去前缀模板目前只有 SDK 资源核对与框架回归覆盖，未在真机上视觉验收。框架回归删除了“无 2025 尺寸即跳过”的提前返回，API 31–35 的 Material 会话也检查 padding 与根视图起点；遇到未登记的展开模板直接失败，以便发现下一次改名。
+
 ## 2026-11-06 私聊首条缺头像补取
 
 同日后续方案取代下文首轮“立即显示”的行为：首次缺头像卡片最多异步等待 500 ms，有头像就发送，超时按原提醒方式发送，再继续静默补图。等待期间新消息替换待发送内容但不延长原截止时间；已有活动卡片的后续更新立即发送。取消/已读/应用内回复不补发过期卡片；撤回最新消息会重建剩余未读消息，只有内容全部撤回才停止发送。主线程无 sleep，framework 取消 hook 缺失时退回立即发送。完整签名、生命周期与诊断见[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)。

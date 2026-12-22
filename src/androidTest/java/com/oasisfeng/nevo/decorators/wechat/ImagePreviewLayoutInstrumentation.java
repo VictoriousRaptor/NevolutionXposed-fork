@@ -155,6 +155,34 @@ final class ImagePreviewLayoutInstrumentation {
 		check(ImagePreviewLoader.notificationIdentity(preview) == null, "unverified extras supplied an image identity");
 	}
 
+    /** Message start of each known expanded template, from the framework dimension its message icon column uses. */
+    private static int expectedImageInset(android.content.res.Resources resources, int layoutId) {
+        String layout = resources.getResourceEntryName(layoutId);
+        String dimen = switch (layout) {
+            case "notification_template_material_conversation" -> "conversation_content_start";
+            case "notification_2025_template_expanded_conversation", "notification_2025_template_expanded_messaging" ->
+                    "notification_2025_content_margin_start";
+            case "notification_template_expanded_conversation", "notification_template_expanded_messaging" ->
+                    "notification_content_margin_start";
+            case "notification_template_material_big_messaging", "notification_template_material_messaging" -> null;
+            default -> throw new AssertionError("unknown expanded messaging template " + layout);
+        };
+        if (dimen == null) return 0;
+        int id = resources.getIdentifier(dimen, "dimen", "android");
+        check(id != 0, "missing inset dimen " + dimen + " for " + layout);
+        return resources.getDimensionPixelSize(id);
+    }
+
+    /** Picture start in card coordinates; templates without an inset contract only check padding elsewhere. */
+    private static void checkImageStart(View root, View image, int expected) {
+        if (expected == 0) return;
+        Rect bounds = new Rect();
+        image.getDrawingRect(bounds);
+        ((android.view.ViewGroup) root).offsetDescendantRectToMyCoords(image, bounds);
+        int start = root.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? root.getWidth() - bounds.right : bounds.left;
+        check(start == expected, "image start=" + start + " expected=" + expected);
+    }
+
     static void fitStartAndActions(Instrumentation instrumentation) {
         Context module = instrumentation.getTargetContext();
         verify(instrumentation, module, module);
@@ -169,9 +197,6 @@ final class ImagePreviewLayoutInstrumentation {
 
     static void messagingImageUsesSystemContentInset(Instrumentation instrumentation) {
         Context module = instrumentation.getTargetContext();
-        int insetId = module.getResources().getIdentifier("notification_2025_content_margin_start", "dimen", "android");
-        if (insetId == 0) return; // Older framework layout; this regression targets the 2025 conversation template.
-        int expectedInset = module.getResources().getDimensionPixelSize(insetId);
         for (boolean group : new boolean[]{false, true}) {
             Notification current = new Notification.Builder(module, "synthetic-image-alignment")
                     .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -185,19 +210,15 @@ final class ImagePreviewLayoutInstrumentation {
             instrumentation.runOnMainSync(() -> {
                 try {
                     RemoteViews original = Notification.Builder.recoverBuilder(module, preview).createBigContentView();
-                    int conversation = module.getResources().getIdentifier(
-                            "notification_2025_template_expanded_conversation", "layout", "android");
-                    int messaging = module.getResources().getIdentifier(
-                            "notification_2025_template_expanded_messaging", "layout", "android");
-                    check(original.getLayoutId() == conversation || original.getLayoutId() == messaging,
-                            "synthetic preview did not use the 2025 MessagingStyle layout");
+                    int expectedInset = expectedImageInset(module.getResources(), original.getLayoutId());
                     RemoteViews expanded = WeChatNotificationAppearance.withImagePreview(original, module.getResources(),
                             module.getApplicationInfo(), preview);
-                    View root = expanded.apply(module, new FrameLayout(module));
+                    View root = applyAndLayout(expanded, module);
                     View image = root.findViewById(R.id.wechat_preview_block);
                     check(image != null && image.getPaddingStart() == expectedInset && image.getPaddingEnd() == 0,
                             "image did not align to the system content inset: expected=" + expectedInset
                                     + " actual=" + (image == null ? "missing" : image.getPaddingStart()));
+                    checkImageStart(root, root.findViewById(R.id.wechat_preview_image), expectedInset);
                 } catch (Throwable error) { failure.set(error); }
             });
             if (failure.get() != null) throw new AssertionError("Messaging image alignment failed", failure.get());
@@ -273,19 +294,18 @@ final class ImagePreviewLayoutInstrumentation {
                 root.measure(View.MeasureSpec.makeMeasureSpec(Math.round(320 * density), View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(Math.round(480 * density), View.MeasureSpec.AT_MOST));
                 root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+                checkImageStart(root, image, expectedImageInset(module.getResources(), original.getLayoutId()));
                 Rect imageBounds = new Rect();
                 image.getDrawingRect(imageBounds);
                 ((android.view.ViewGroup) root).offsetDescendantRectToMyCoords(image, imageBounds);
                 check(image.getHeight() > 0 && imageBounds.bottom <= root.getHeight(), "group history clipped picture");
                 check(root.findViewById(R.id.wechat_preview_title) == null, "group preview added a custom title");
-                int titleId = module.getResources().getIdentifier("title", "id", "android");
-                TextView title = root.findViewById(titleId);
-                check(title != null && "Synthetic group".contentEquals(title.getText()), "group conversation title changed");
+                check(hasText(root, "Synthetic group"), "group conversation title changed");
                 check(original.apply(module, new FrameLayout(module)).findViewById(R.id.wechat_preview_image) == null,
                         "cached messaging template retained image");
                 expanded.reapply(module, root);
-                int columnId = module.getResources().getIdentifier("notification_main_column", "id", "android");
-                android.view.ViewGroup column = root.findViewById(columnId);
+                android.view.ViewGroup column = (android.view.ViewGroup)
+                        root.findViewById(R.id.wechat_preview_block).getParent();
                 int images = 0;
                 for (int i = 0; i < column.getChildCount(); i++)
                     if (column.getChildAt(i).getId() == R.id.wechat_preview_block) images++;
@@ -347,6 +367,7 @@ final class ImagePreviewLayoutInstrumentation {
                 root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
                 ImageView image = root.findViewById(R.id.wechat_preview_image);
                 check(image != null && image.getScaleType() == ImageView.ScaleType.FIT_START, "fitStart missing");
+                checkImageStart(root, image, expectedImageInset(module.getResources(), original.getLayoutId()));
                 RectF area = new RectF(image.getDrawable().getBounds());
                 image.getImageMatrix().mapRect(area);
                 check(Math.abs(area.left) < 1 && Math.abs(area.top) < 1, "image is not top-left aligned");

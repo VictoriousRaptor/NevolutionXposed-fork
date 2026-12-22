@@ -23,16 +23,16 @@ description: 在 NevolutionXposed 中适配微信新版本或同名不同 versio
 | 功能与入口 | 在目标构建上核对什么 | 失败边界与回归 |
 | --- | --- | --- |
 | [通知回复](../../../docs/wechat-reply-debug.md) · WeChatReplyProfile / WeChatReplyRuntime | 对照 `probe/dex-anchors.txt` 和 `profile-report.md`，从 MMAutoMessageReplyReceiver.onReceive(Context,Intent) 跟到 RemoteInput 静态辅助方法 (Intent) → Bundle、结果键和按调用顺序排列的三个静态无参 boolean 门禁。歧义或缺失时查 `probe/sources/` 与 DEX | 优先 CarExtender、原生自由文本动作。合成入口须有聊天资格、可信 key_username、完整预检与安装成功。拒绝画像时保留原生路径。检查单聊、群聊、@、多语言、非聊天及无目标通知 |
-| [图片](../../../docs/wechat-image-large-preview-plan.md) · WeChatImageProfile / Events / Downloader | 从远端、文件和状态事件跟到字段偏移、消息 getter、数据库、下载服务、VFS 与 WXGF。区分 localId、svrId 和下载 ID，核实会话、方向、类型和时间。单独查 MID_IMAGE 枚举、资源包与路径 | 安装中断时回滚已装句柄，回调保持失效。大图或中图失败保留可用缩略图或占位。检查跨 ID、重复图片、补图晚到、撤回与清除，预览与占位互斥。短期文件诊断仅 Debug 加 `-PimageDiagnostics=true` |
+| [图片](../../../docs/wechat-image-large-preview-plan.md) · WeChatImageProfile / Events / Downloader | 从远端、文件和状态事件跟到字段偏移、消息 getter、数据库、下载服务、VFS 与 WXGF。区分 localId、svrId 和下载 ID，核实会话、方向、类型和时间。单独查 MID_IMAGE 枚举、资源包和路径方法名，核对默认参数掩码与参数顺序 | 安装中断时回滚已装句柄，回调保持失效。大图或中图失败保留可用缩略图或占位。检查跨 ID、重复图片、补图晚到、撤回与清除，预览与占位互斥。短期文件诊断仅 Debug 加 `-PimageDiagnostics=true` |
 | [撤回](../../../docs/wechat-recall-history.md) · WeChatRecallEvents | 从通知生产者追到 NotificationItem 的通知、会话、服务端 ID，再从 RevokeMsgEvent 跟到 payload、消息 accessor 和 IEvent 发布入口。核实两端同一 ID 及同步、异步覆盖范围 | 两个 hook 均成功才就绪。私聊和群聊 A→B→撤回提示 C→D 只精确裁掉 B/C，缺 ID 保留未知消息。检查同文重放、清空后不复活和空结果 StopPost |
 | [轮次与已读](../../../docs/notification-history-policy.md) · WeChatReadEvents | 核对 updateUnreadByTalker 所在实例方法，BEFORE 捕获代次，AFTER 正常返回 true 才提交。通知栏有效发送即结束当前轮次，已移除的应用内发送状态 hook 不再参与 | 分测本机与多端已读、发送失败、连续发送、本人回显及下一条来信。旧回调不得覆盖新卡片，失败复位 UI 且不追加成功行 |
 | 头像 · WeChatAvatar | 核实静态 (String) → Bitmap 服务及私聊、群聊资格 | 检查首条等待、超时静默补图、取消与替换，保留群成员 Person |
-| [语音](../../../docs/voice-transcription-and-image-audit.md) · WeChatVoiceAdapter | 核对服务端 ID getter、音频记录和缓存、AUDIO 资源、VFS、转写事件输入输出及完成回调 | 分测缓存命中、文件未就绪、超时、跨消息回调，失败保留语音占位 |
-| [Emoji](../../../docs/wechat-emoji-notifications.md) · WeChatEmojiHooks | 从通知构建调用者确认转换方法、返回值和作用范围 | 仅处理通知范围，检查 Unicode、动画表情与普通文本，失败保留原处理 |
+| [语音](../../../docs/voice-transcription-and-image-audit.md) · WeChatVoiceAdapter | 核对服务端 ID getter、分别核对按文件名查询的音频记录和转写缓存方法（可能不同名）、AUDIO 资源、VFS 类、转写事件 g/h 的实际类型及完成回调 | 分测缓存命中、文件未就绪、超时、跨消息回调，失败保留语音占位 |
+| [Emoji](../../../docs/wechat-emoji-notifications.md) · WeChatEmojiHooks | 从转换方法反查通知构建直接调用者，核对其声明类、完整参数（含尾部数组与布尔值）及 deoptimize 目标 | 仅处理通知范围，检查 Unicode、动画表情与普通文本，失败保留原处理 |
 | 物理键盘 · WeChatKeyboardHooks | 核对未混淆的 Pre-IME 覆写、声明类和完整签名，无版本白名单 | 检查硬件 Enter、修饰键、软键盘与非聊天输入，签名不符保留微信行为 |
-| ClawBot · WeChatClawBotForward / Summary | 分查选人页、转发操作、配置调用者、附发摘要、原生类型判断与正文提取 | 分查两个安装结果。验证单图、文件、视频保留原件，逐条文字保留正文，合并记录、仅摘要和普通收件人不受影响 |
+| ClawBot · WeChatClawBotForward / Summary | 分查选人页、转发操作、配置调用者、附发摘要、原生类型判断与正文提取，按构建核对消息、联系人、多选回调及应用消息发送方法 | 分查两个安装结果。验证单图、文件、视频保留原件，逐条文字保留正文，合并记录、仅摘要和普通收件人不受影响 |
 
-检查通知解析的 ticker、计数前缀、媒体标记、车载扩展、通话文案和 id=41。涉及 Android 或 SystemUI 时按 [外观](../../../docs/wechat-notification-appearance.md)、[Markdown](../../../docs/wechat-notification-markdown.md) 和 [输入生命周期](../../../docs/notification-reply-input-lifecycle.md) 核对 framework 签名，不套微信版本表。验证 notify/cancel、移除回调、折叠/展开/横幅、Parcel 重建和同 ID 输入中更新。点击、划除、全部清除只清匹配代次，listener cancel 不推断已读。
+检查通知解析的 ticker、计数前缀、媒体标记、车载扩展、通话文案和 id=41。涉及 Android 或 SystemUI 时按 [外观](../../../docs/wechat-notification-appearance.md)、[Markdown](../../../docs/wechat-notification-markdown.md) 和 [输入生命周期](../../../docs/notification-reply-input-lifecycle.md) 核对 framework 签名，不套微信版本表。验证 notify/cancel、移除回调、折叠/展开/横幅、Parcel 重建和同 ID 输入中更新。用实际展开 RemoteViews 的 layoutId 核对图片父容器与缩进，系统存在新版资源不代表已选用新版模板。缩进按模板表（`WeChatNotificationAppearance.IMAGE_TEMPLATES`）取该模板消息图标列使用的 framework 尺寸，不加 API 版本门禁；Android 17 的模板与尺寸可能去掉 `2025` 前缀，新增或改名模板须同步模板表和框架回归的已知模板清单，未知模板回归直接失败。分别测量私聊、群聊图片相对卡片根视图的起始坐标，与对应模板正文起始边距比较；FIT_START 只验证图片内部缩放。车载会话无法完整解析时单测原始 on_read 的保留与缺失。点击、划除、全部清除只清匹配代次，listener cancel 不推断已读。
 
 ## 3. 更新画像和验证代码
 
