@@ -7,6 +7,7 @@ import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
 import android.os.Bundle;
 import android.os.Parcelable;
+import android.text.SpannableStringBuilder;
 import android.widget.RemoteViews;
 
 import org.xmlpull.v1.XmlPullParser;
@@ -15,6 +16,7 @@ import org.xmlpull.v1.XmlPullParserException;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -50,6 +52,8 @@ final class ImagePreviewPresentation {
     /** A preview replaces only its own incoming placeholder in the rendered conversation. */
     record Message(CharSequence text, long serverId, boolean incoming) {}
 
+    record Preview(Bundle throughImage, CharSequence followingText) {}
+
     static final class ParsedMessages {
         private final Parcelable[] raw;
         private final List<Message> candidates;
@@ -65,7 +69,7 @@ final class ImagePreviewPresentation {
             return false;
         }
 
-        Bundle withoutPlaceholder(Bundle source, long imageServerId) {
+        Preview splitAtImage(Bundle source, long imageServerId) {
             if (raw == null) return null;
             int target = targetPlaceholder(candidates, imageServerId);
             if (target < 0) return null;
@@ -76,14 +80,24 @@ final class ImagePreviewPresentation {
             metadata.remove(NotificationMarkdown.OWNER);
             message.putBundle("extras", metadata);
             message.putCharSequence("text", "");
-            Parcelable[] displayMessages = raw.clone();
+            // The framework draws this whole block before our ImageView.
+            Parcelable[] displayMessages = Arrays.copyOf(raw, target + 1);
             displayMessages[target] = message;
             Bundle display = new Bundle(source);
             display.putParcelableArray(Notification.EXTRA_MESSAGES, displayMessages);
             // The picture is transported by the appended ImageView, not by a second setData bundle.
             display.remove(Notification.EXTRA_PICTURE);
             display.remove("android.pictureIcon"); // Notification.EXTRA_PICTURE_ICON is API 31; this key is optional metadata.
-            return display;
+            SpannableStringBuilder following = new SpannableStringBuilder();
+            boolean group = source.getBoolean("android.isGroupConversation");
+            for (int i = target + 1; i < raw.length; i++) {
+                Message row = candidates.get(i);
+                if (i > target + 1) following.append('\n');
+                if (!row.incoming()) following.append(source.getCharSequence("android.selfDisplayName", "我")).append("：");
+                else if (group) following.append(((Bundle) raw[i]).getCharSequence("sender")).append("：");
+                following.append(row.text());
+            }
+            return new Preview(display, following);
         }
     }
 
@@ -147,10 +161,6 @@ final class ImagePreviewPresentation {
                     metadata == null ? 0 : metadata.getLong(NotificationMessages.SERVER_ID), incoming));
         }
         return new ParsedMessages(messages, candidates);
-    }
-
-    static Bundle withoutPlaceholder(Bundle source, long imageServerId) {
-        return parseMessages(source).withoutPlaceholder(source, imageServerId);
     }
 
     /** Mark the old expanded hierarchy so SystemUI inflates the image update instead of reapplying it. */

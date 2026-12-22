@@ -90,16 +90,31 @@ final class ImagePreviewLayoutInstrumentation {
         current.extras.putLong(NotificationMessages.SERVER_ID, 9002);
         Notification preview = roundTrip(ImagePreviewLoader.buildPreviewNotification(module, module.getApplicationInfo(),
                 current, Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888), 93, 9001));
-        android.os.Bundle display = ImagePreviewPresentation.withoutPlaceholder(preview.extras,
-                preview.extras.getLong(ImagePreviewLoader.IMAGE_MESSAGE_ID));
+        ImagePreviewPresentation.Preview display = ImagePreviewPresentation.parseMessages(preview.extras)
+                .splitAtImage(preview.extras, preview.extras.getLong(ImagePreviewLoader.IMAGE_MESSAGE_ID));
         check(display != null && preview.extras.getLong(ImagePreviewLoader.IMAGE_MESSAGE_ID) == 9001,
                 "later text changed the displayed image identity");
-        android.os.Parcelable[] messages = display.getParcelableArray(Notification.EXTRA_MESSAGES);
-        check("".contentEquals(((android.os.Bundle) messages[0]).getCharSequence("text"))
-                && "Synthetic later text".contentEquals(((android.os.Bundle) messages[1]).getCharSequence("text")),
+        android.os.Parcelable[] messages = display.throughImage().getParcelableArray(Notification.EXTRA_MESSAGES);
+        check(messages.length == 1 && "".contentEquals(((android.os.Bundle) messages[0]).getCharSequence("text"))
+                && "Synthetic later text".contentEquals(display.followingText()),
                 "presentation suppressed the wrong message");
         check("[图片]".contentEquals(((android.os.Bundle) preview.extras.getParcelableArray(
                 Notification.EXTRA_MESSAGES)[0]).getCharSequence("text")), "presentation changed the source message");
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        instrumentation.runOnMainSync(() -> {
+            try {
+                RemoteViews original = Notification.Builder.recoverBuilder(module, preview).createBigContentView();
+                RemoteViews expanded = WeChatNotificationAppearance.withImagePreview(original, module.getResources(),
+                        module.getApplicationInfo(), preview);
+                View root = applyAndLayout(expanded, module);
+                ImageView picture = root.findViewById(R.id.wechat_preview_image);
+                TextView later = root.findViewById(R.id.wechat_preview_following);
+                check(picture != null && picture.getHeight() > 0 && later != null && later.getHeight() > 0
+                        && later.getTop() >= picture.getBottom() && "Synthetic later text".contentEquals(later.getText()),
+                        "later text was not rendered below the image");
+            } catch (ReflectiveOperationException | RuntimeException | AssertionError error) { failure.set(error); }
+        });
+        if (failure.get() != null) throw new AssertionError("Image order failed", failure.get());
     }
 
     private static boolean hasText(View root, String expected) {
@@ -179,7 +194,7 @@ final class ImagePreviewLayoutInstrumentation {
                     RemoteViews expanded = WeChatNotificationAppearance.withImagePreview(original, module.getResources(),
                             module.getApplicationInfo(), preview);
                     View root = expanded.apply(module, new FrameLayout(module));
-                    ImageView image = root.findViewById(R.id.wechat_preview_image);
+                    View image = root.findViewById(R.id.wechat_preview_block);
                     check(image != null && image.getPaddingStart() == expectedInset && image.getPaddingEnd() == 0,
                             "image did not align to the system content inset: expected=" + expectedInset
                                     + " actual=" + (image == null ? "missing" : image.getPaddingStart()));
@@ -273,7 +288,7 @@ final class ImagePreviewLayoutInstrumentation {
                 android.view.ViewGroup column = root.findViewById(columnId);
                 int images = 0;
                 for (int i = 0; i < column.getChildCount(); i++)
-                    if (column.getChildAt(i).getId() == R.id.wechat_preview_image) images++;
+                    if (column.getChildAt(i).getId() == R.id.wechat_preview_block) images++;
                 check(images == 1, "reapply duplicated the group picture");
                 new ImagePreviewLoader(null).discard("synthetic-group", 780, preview);
                 RemoteViews cleared = WeChatNotificationAppearance.withImagePreview(original, module.getResources(),

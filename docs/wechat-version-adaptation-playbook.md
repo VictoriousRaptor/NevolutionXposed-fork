@@ -329,7 +329,7 @@ Android API 36 的独立 androidTest APK 与模块 APK 使用不同类加载器�
 
 ## 2026-10-31 图片与占位互斥及通知刷新
 
-- 既有展开 AFTER hook 不变。图片预览开关开启且存在 incoming 图片占位时，待图 RemoteViews 即反射设置并验证 `FLAG_REAPPLY_DISALLOWED`；此阶段设置是必要条件，因为 AOSP SystemUI 比较 `newView` 与 `oldView` 时仅检查旧 RemoteViews。只有旧缓存已带 flag 时，补图才确定走新树 inflate；仍缓存无 flag 的旧视图或 pending inflate 被取消时首次转换仍有竞态。补图后只在 render-only `Bundle` 中清空按服务器 ID 精确定位的 incoming 图片占位；没有有效 ID 时要求 incoming 图片占位唯一，再追加图片；系统树/接口或目标核验失败时保持文字。原始 `EXTRA_MESSAGES`、图片身份和回复数据不修改。
+- 既有展开 AFTER hook 不变。图片预览开关开启且存在 incoming 图片占位时，待图 RemoteViews 即反射设置并验证 `FLAG_REAPPLY_DISALLOWED`；此阶段设置是必要条件，因为 AOSP SystemUI 比较 `newView` 与 `oldView` 时仅检查旧 RemoteViews。只有旧缓存已带 flag 时，补图才确定走新树 inflate；仍缓存无 flag 的旧视图或 pending inflate 被取消时首次转换仍有竞态。补图后只在 render-only `Bundle` 中清空按服务器 ID 精确定位的 incoming 图片占位；没有有效 ID 时要求 incoming 图片占位唯一，系统消息列表截到该占位行，随后在同一预览容器按顺序显示图片、后续来信和本人回复。回归覆盖连续来信、群聊发送者、回复回显及撤回清理。系统树/接口或目标核验失败时保持文字。原始 `EXTRA_MESSAGES`、图片身份和回复数据不修改。
 - 图片获取 worker 与通知刷新可交错。旧图片发布前后仍由 request instance、active token、talker、消息前缀和精确图片身份约束。每次安全的后续文字通知都会刷新该图片请求唯一的一组重检，取消旧排队回调并使过时回调失效，为最新通知重新保留最多 4 次、间隔 150ms 的完整窗口；若图片在其原通知提交前发布，重检可从已提交的新通知重新挂图。未在 loader 锁内调用 `notify()`；这些重检只覆盖模块可观测的短窗口，无法替代真机的 Android/OEM 提交时序验证。
 - 本轮未增改 hook 目标、完整签名、回调时机或微信版本画像。framework 合成用例覆盖 fresh-inflate flag、只隐藏精确消息和源占位保留；host 用例覆盖身份连续性。重挂调度另有主机回归验证队列合并、旧回调失效、窗口重置、执行中刷新、请求结束停止和请求隔离；无手机时不把源码与构建结果写成 hook 安装或 OEM 视觉通过。
 - 最终主机测试 237/237；Debug、androidTest 与 Release APK 使用既有 Release 证书构建并核对一致，Release lint 为 0 error / 4 warnings。androidTest APK 仅编译，未安装或执行；SystemUI hook 安装、已附着视图动画、首次旧 flag 缓存过渡及 OEM 显示均未实测。
@@ -338,7 +338,7 @@ Android API 36 的独立 androidTest APK 与模块 APK 使用不同类加载器�
 ## 2026-10-30 图片图标与展开布局缩进
 
 - 既有 `Notification$Builder.createExpandedContentView(): RemoteViews` AFTER hook（缺失时回退 `createBigContentView(): RemoteViews`）在微信主进程及 SystemUI 中处理带模块外观标记的私聊、群聊 `MessagingStyle`。从 `EXTRA_PICTURE` 读取位图；系统转存位图后从 `EXTRA_PICTURE_ICON` 读取图标并调用 `RemoteViews.setImageViewIcon(int, Icon)`。两个字段都缺失时只登记旧图片移除动作，保留原消息模板的 `[图片]`。图片失效清理同时删除两个字段，新补图时清除继承的旧图标。
-- 私聊和群聊的展开视图均向系统 `notification_main_column` 追加同一个 `wechat_group_image_preview`。Android 17 设备的 2025 展开会话/消息模板把原消息内容缩进 58 dp，新增子视图没有继承该缩进，因此此前图片贴在卡片左缘。仅当展开视图布局 ID 匹配这两种 2025 模板时，从 framework 的 `notification_2025_content_margin_start` 读取设备实际像素值，给图片起始侧设置同等 padding（含 RTL）。无布局或尺寸资源时沿用原视图。非 `MessagingStyle` 回退使用独立的 `wechat_image_preview`，标题与图片同列，不施加该缩进。原头像、标题、消息文字和回复区继续由系统模板管理。
+- 私聊和群聊的展开视图均向系统 `notification_main_column` 追加同一个 `wechat_group_image_preview`。Android 17 设备的 2025 展开会话/消息模板把原消息内容缩进 58 dp，新增子视图没有继承该缩进，因此此前图片贴在卡片左缘。仅当展开视图布局 ID 匹配这两种 2025 模板时，从 framework 的 `notification_2025_content_margin_start` 读取设备实际像素值，给图片与后续文字容器起始侧设置同等 padding（含 RTL）。无布局或尺寸资源时沿用原视图。非 `MessagingStyle` 回退使用独立的 `wechat_image_preview`，标题与图片同列，不施加该缩进。原头像、标题、图片之前的消息和回复输入区继续由系统模板管理。
 - 沿用原完整 hook 签名、运行时字段/接口校验、微信 Context、模块归属、非汇总、通知增强与图片开关，以及独立图片画像的版本名和版本号同时匹配语义。缺容器、隐藏移除接口或模块资源时回退原生消息视图。Debug 的 `image_render_entry/result` 和 `selection_counts` 只记状态与计数，不含图标 URI、图片路径、联系人或正文；Release 不执行这些诊断扫描。当时真实私聊已验证图标缩略图及重复同图显示，图片缩进和标题修正因手机断开尚未做新包真机视觉验收；合成图片缩进框架用例已编译但尚未执行。没有核验消息身份时，事件索引继续在同会话多个候选时保守拒选，避免通知时间滞后时把旧图误配给新消息；本日后续的精确关联见上节。
 
 ## 2026-10-30 通知 Markdown 一级与二级标题

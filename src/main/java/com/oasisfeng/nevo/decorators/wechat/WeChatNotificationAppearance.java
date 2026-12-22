@@ -6,7 +6,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
-import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -151,7 +150,7 @@ final class WeChatNotificationAppearance {
         // SystemUI may reapply onto the previous view tree: remove our old image before adding one.
         java.lang.reflect.Method remove = ImagePreviewPresentation.imageCapabilities().removeFromParent;
         if (remove == null) throw new NoSuchMethodException("Unsupported RemoteViews.removeFromParent signature");
-        remove.invoke(result, R.id.wechat_preview_image);
+        remove.invoke(result, R.id.wechat_preview_block);
         boolean tracked = ImagePreviewLoader.isTracked(notification);
         boolean preview = ImagePreviewLoader.isPreview(notification);
         if (!tracked && !preview) return result;
@@ -163,10 +162,14 @@ final class WeChatNotificationAppearance {
         if (bitmap == null && pictureIcon == null) return result;
         int messagingRoot = androidId(resources, "id", "status_bar_latest_event_content");
         if (!ImagePreviewPresentation.supportsMessageData(resources, original.getLayoutId(), messagingRoot)) return result;
-        Bundle display = parsed.withoutPlaceholder(notification.extras,
+        ImagePreviewPresentation.Preview display = parsed.splitAtImage(notification.extras,
                 notification.extras.getLong(ImagePreviewLoader.IMAGE_MESSAGE_ID));
         if (display == null) return result;
         RemoteViews image = ImagePreviewPresentation.createModuleViews(moduleInfo, R.layout.wechat_group_image_preview);
+        if (display.followingText().length() > 0) {
+            image.setTextViewText(R.id.wechat_preview_following, display.followingText());
+            image.setViewVisibility(R.id.wechat_preview_following, View.VISIBLE);
+        }
         // NotificationManager may offload the bitmap and retain only a URI-backed picture icon.
         if (bitmap != null) image.setImageViewBitmap(R.id.wechat_preview_image, bitmap);
         else image.setImageViewIcon(R.id.wechat_preview_image, pictureIcon);
@@ -179,11 +182,11 @@ final class WeChatNotificationAppearance {
             if (insetId != 0) {
                 int inset = resources.getDimensionPixelSize(insetId);
                 boolean rtl = resources.getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-                image.setViewPadding(R.id.wechat_preview_image, rtl ? 0 : inset, 0, rtl ? inset : 0, 0);
+                image.setViewPadding(R.id.wechat_preview_block, rtl ? 0 : inset, 0, rtl ? inset : 0, 0);
             }
         }
         // Apply text replacement and picture addition together; never alter the source notification while a worker resolves.
-        result.setBundle(messagingRoot, "setData", display);
+        result.setBundle(messagingRoot, "setData", display.throughImage());
         result.addView(column, image);
         return result;
     }

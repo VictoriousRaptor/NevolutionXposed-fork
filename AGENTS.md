@@ -8,7 +8,7 @@
     - `module.prop`：`minApiVersion=102`、`targetApiVersion=102`、`staticScope=true`、`exceptionMode=protective`、`autoHotReload=false`
     - `scope.list`：`com.android.systemui`、`com.tencent.mm`
     - `java_init.list`：`com.oasisfeng.nevo.xposed.MainHook`
-- **SDK 与版本基线**：`minSdk 26`、`targetSdk 34`、`compileSdk 37`（minor 2）；模块版本号与 `versionCode` 以 `build.gradle` 为准（当前为 `3.10.0` / `versionCode 26`）。
+- **SDK 与版本基线**：`minSdk 26`、`targetSdk 34`、`compileSdk 37`（minor 2）；模块版本号与 `versionCode` 以 `build.gradle` 为准（当前为 `3.10.1` / `versionCode 27`）。
 - **核心能力**：
   - 通知栏直接回复：原生 `PendingIntent` 优先，辅以车载模式门禁绕过（`WeChatReplyRuntime` / `WeChatReplyProfile`，覆盖 `MMAutoMessageReplyReceiver`、`RemoteInput` 辅助方法与三个门禁方法）及合成回复兜底；提交即结束当前会话轮次，并执行本地 UI 确认与本人回复回显。
   - 会话历史与已读/撤回联动：统一文字与媒体占位历史、基于稳定服务端消息 ID 的重复发布去重、撤回历史裁剪，以及受精确版本门禁限制的独立原生已读 observer（`WeChatReadEvents`）。
