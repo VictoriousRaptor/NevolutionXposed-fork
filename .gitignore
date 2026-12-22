@@ -14,3 +14,8 @@ com.tencent.mm_8.0.77-3160_minAPI24(arm64-v8a)(nodpi)_apkmirror.com.apk
 
 # Keep local Superpowers implementation plans out of commits.
 /docs/superpowers/plans/
+
+# Local agent workspaces, scratch files and Python bytecode caches.
+.codex/
+.tmp/
+__pycache__/
