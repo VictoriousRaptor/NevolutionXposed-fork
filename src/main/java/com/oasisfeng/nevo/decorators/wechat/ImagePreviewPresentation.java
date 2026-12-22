@@ -5,9 +5,14 @@ import android.app.Notification;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
+import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.style.StyleSpan;
 import android.widget.RemoteViews;
 
 import org.xmlpull.v1.XmlPullParser;
@@ -89,16 +94,31 @@ final class ImagePreviewPresentation {
             display.remove(Notification.EXTRA_PICTURE);
             display.remove("android.pictureIcon"); // Notification.EXTRA_PICTURE_ICON is API 31; this key is optional metadata.
             SpannableStringBuilder following = new SpannableStringBuilder();
-            boolean group = source.getBoolean("android.isGroupConversation");
+            // Continue the sender group already shown above the image.
+            CharSequence previous = senderKey(message);
             for (int i = target + 1; i < raw.length; i++) {
                 Message row = candidates.get(i);
                 if (i > target + 1) following.append('\n');
-                if (!row.incoming()) following.append(source.getCharSequence("android.selfDisplayName", "我")).append("：");
-                else if (group) following.append(((Bundle) raw[i]).getCharSequence("sender")).append("：");
+                Bundle current = (Bundle) raw[i];
+                CharSequence sender = row.incoming() ? senderKey(current) : null;
+                if (!TextUtils.equals(previous, sender)) {
+                    CharSequence name = row.incoming() ? current.getCharSequence("sender")
+                            : source.getCharSequence("android.selfDisplayName", "我");
+                    following.append(name, new StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append('\n');
+                    previous = sender;
+                }
                 following.append(row.text());
             }
             return new Preview(display, following);
         }
+    }
+
+    private static CharSequence senderKey(Bundle message) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.app.Person person = message.getParcelable("sender_person");
+            if (person != null && person.getKey() != null) return person.getKey();
+        }
+        return message.getCharSequence("sender");
     }
 
     static NotificationAppearanceHookProfile.Image imageCapabilities() { return Capabilities.IMAGE; }

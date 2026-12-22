@@ -2,8 +2,11 @@ package com.oasisfeng.nevo.decorators.wechat;
 
 import android.app.Notification;
 import android.content.Context;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Parcelable;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -25,14 +28,28 @@ public class ImagePreviewOrderTest {
         Notification.MessagingStyle style = new Notification.MessagingStyle("Synthetic self")
                 .setConversationTitle("Synthetic group").setGroupConversation(true)
                 .addMessage("[图片]", 1, "Peer A")
-                .addMessage("First", 2, "Peer B")
-                .addMessage("Second", 3, "Peer A");
+                .addMessage("Caption", 2, "Peer A")
+                .addMessage("First", 3, "Peer B")
+                .addMessage("More", 4, "Peer B")
+                .addMessage("Second", 5, "Peer A");
         Notification card = new Notification.Builder(context, "test")
                 .setSmallIcon(android.R.drawable.ic_dialog_info).setStyle(style).build();
         Notification reply = NotificationMessages.completeReplyUi(context, card, "Third");
         ImagePreviewPresentation.Preview display = ImagePreviewPresentation.parseMessages(reply.extras)
                 .splitAtImage(reply.extras, 0);
-        assertEquals("Peer B：First\nPeer A：Second\nSynthetic self：Third", display.followingText().toString());
+        assertFollowing(display, "Caption\nPeer B\nFirst\nMore\nPeer A\nSecond\nSynthetic self\nThird",
+                "Peer B", "Peer A", "Synthetic self");
+    }
+
+    private static void assertFollowing(ImagePreviewPresentation.Preview display, String expected, String... senders) {
+        Spanned text = (Spanned) display.followingText();
+        assertEquals(expected, text.toString());
+        StyleSpan[] spans = text.getSpans(0, text.length(), StyleSpan.class);
+        assertEquals(senders.length, spans.length);
+        for (int i = 0; i < spans.length; i++) {
+            assertEquals(Typeface.BOLD, spans[i].getStyle());
+            assertEquals(senders[i], expected.substring(text.getSpanStart(spans[i]), text.getSpanEnd(spans[i])));
+        }
     }
 
     private static void checkOrder(boolean reply) {
@@ -51,7 +68,8 @@ public class ImagePreviewOrderTest {
         assertEquals("After", ((Bundle) source[2]).getCharSequence("text").toString());
         ImagePreviewPresentation.Preview display = ImagePreviewPresentation.parseMessages(card.extras)
                 .splitAtImage(card.extras, 9001);
-        assertEquals(reply ? "Synthetic self：After" : "After", display.followingText().toString());
+        if (reply) assertFollowing(display, "Synthetic self\nAfter", "Synthetic self");
+        else assertFollowing(display, "After");
         Parcelable[] beforeImage = display.throughImage().getParcelableArray(Notification.EXTRA_MESSAGES);
         assertEquals(2, beforeImage.length);
         assertEquals("Before", ((Bundle) beforeImage[0]).getCharSequence("text").toString());
