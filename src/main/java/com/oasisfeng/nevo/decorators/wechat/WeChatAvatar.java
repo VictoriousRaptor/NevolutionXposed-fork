@@ -157,7 +157,7 @@ final class WeChatAvatar {
 
     static boolean supported(String name, long code) {
         return "8.0.81".equals(name) && code == 3240
-                || "8.0.80".equals(name) && (code == 3200 || code == 3202 || code == 3220)
+                || "8.0.80".equals(name) && (code == 3200 || code == 3202 || code == 3204 || code == 3220)
                 || "8.0.79".equals(name) && (code == 3182 || code == 3183);
     }
 

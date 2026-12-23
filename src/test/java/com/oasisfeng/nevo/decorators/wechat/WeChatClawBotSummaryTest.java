@@ -21,8 +21,10 @@ public class WeChatClawBotSummaryTest {
     @Test public void resolvesOnlyExactBuildProfiles() {
         assertEquals("Kj", WeChatClawBotSummary.profile("8.0.80", 3200).sendAlongside());
         assertEquals("Kj", WeChatClawBotSummary.profile("8.0.80", 3202).sendAlongside());
+        assertEquals("Kj", WeChatClawBotSummary.profile("8.0.80", 3204).sendAlongside());
         assertEquals("Hj", WeChatClawBotSummary.profile("8.0.80", 3220).sendAlongside());
         assertNull(WeChatClawBotSummary.profile("8.0.79", 3200));
+        assertNull(WeChatClawBotSummary.profile("8.0.79", 3204));
         assertNull(WeChatClawBotSummary.profile("8.0.80", 3201));
     }
 

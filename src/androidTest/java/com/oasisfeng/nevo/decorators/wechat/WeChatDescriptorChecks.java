@@ -73,6 +73,12 @@ final class WeChatDescriptorChecks {
         if (WeChatKeyboardHooks.resolveGetInputExtras(customEditText) == null)
             throw new AssertionError("MMCustomEditText.getInputExtras(boolean) did not resolve");
         v.checks++;
+        if ("8.0.80".equals(info.versionName) && versionCode == 3204
+                && (voice == null || p.resourcePackage == null || clawBot == null || summary == null
+                || !WeChatAvatar.supported(info.versionName, versionCode)
+                || !WeChatReadEvents.supports(info.versionName, versionCode)
+                || !WeChatEmojiHooks.supports(info.versionName, versionCode)))
+            throw new AssertionError("Incomplete 8.0.80/3204 profile coverage");
         return v.checks;
     }
 

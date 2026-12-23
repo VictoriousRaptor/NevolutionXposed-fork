@@ -66,6 +66,7 @@ final class WeChatImageProfile {
             new Download("fr0.j1", "fr0.b0", "lh5.k0", "x", "f", "kj5.n0", "kj5.m",
                     "pb0.y", "ob0.e", "Kj", "pb0.x", "m71.j", "pb0.w"));
     private static final WeChatImageProfile WX80_3202 = new WeChatImageProfile("8.0.80/3202", WX80_3200);
+    private static final WeChatImageProfile WX80_3204 = new WeChatImageProfile("8.0.80/3204", WX80_3200);
     private static final WeChatImageProfile WX79_3182 = new WeChatImageProfile("8.0.79/3182",
             new Thumbnail("gh5.z", "lr3.f", "sb0.l", "jh5.b", "h61.e", "gb0.d",
                     "v61.l0", "I3", "com.tencent.mm.vfs.z6", "f", "nw5", false),
@@ -103,6 +104,7 @@ final class WeChatImageProfile {
             candidate("8.0.80", 3220, WX80_3220, null),
             candidate("8.0.80", 3200, WX80_3200, null),
             candidate("8.0.80", 3202, WX80_3202, "image-8.0.80/3200"),
+            candidate("8.0.80", 3204, WX80_3204, "image-8.0.80/3200"),
             candidate("8.0.79", 3182, WX79_3182, null),
             candidate("8.0.79", 3183, WX79_3183, "image-8.0.79/3182"),
             candidate("8.0.79", 3200, WX79_3200, null),

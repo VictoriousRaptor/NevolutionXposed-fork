@@ -47,7 +47,7 @@ public final class WeChatClawBotForward {
     static <T> T selectBuild(String version, long code, T phone, T tablet, T tablet81) {
         if ("8.0.81".equals(version) && code == 3240) return tablet81;
         if (!"8.0.80".equals(version)) return null;
-        if (code == 3200 || code == 3202) return phone;
+        if (code == 3200 || code == 3202 || code == 3204) return phone;
         if (code == 3220) return tablet;
         return null;
     }

@@ -2,7 +2,7 @@
 
 [微信 8.0.81 / 3240 平板核对记录](wechat-8.0.81-findings.md)中，回复接收器使用 a3.s1.b(Intent)，车载门禁按 rv1.a.d、f、b 顺序核对。仅含 on_read 的部分车载会话也保留已读动作，缺少动作时不覆盖已有 deleteIntent。
 
-## 微信 8.0.80 / 3200
+## 微信 8.0.80 手机构建 3200、3202、3204
 
 新版接收器调用 a3.s1 和 bu1.a，8.0.79 同号构建继续使用原映射。完整描述符和验证范围见 [8.0.80 核对记录](wechat-8.0.80-findings.md)。
 
@@ -10,7 +10,7 @@
 
 当前通知栏发送链路为：有效请求 → 捕获目标 → 本地轮次结束 → 独立原生已读/派发 → 结果诊断。结果不保存本人消息或修改轮次。已删除发送状态、应用内正文、来源预约和待回应组；下文 app_reply/wave 补偿描述保留作历史调查记录。
 
-独立已读能力使用 read_hook_ready/unavailable；成功目标捕获与提交分别记录 read_event_captured/committed，原方法失败记录 ignored，观察器异常记录 error。仅精确 8.0.79/3182、3183（`com.tencent.mm.storage.l4.b0`）及 8.0.80/3200、3202、3220（`com.tencent.mm.storage.m4.b0`）。上述事件仅使用 Debug logcat 记录结构字段；ready 不代表实际未读数或多端同步通过。分析旧语音是否复活时，同时检查可信身份首次代次、结束边界和新来信；现有日志不能直接证明通知发布者。
+独立已读能力使用 read_hook_ready/unavailable；成功目标捕获与提交分别记录 read_event_captured/committed，原方法失败记录 ignored，观察器异常记录 error。仅精确 8.0.79/3182、3183（`com.tencent.mm.storage.l4.b0`）及 8.0.80/3200、3202、3204、3220（`com.tencent.mm.storage.m4.b0`）及 8.0.81/3240（`com.tencent.mm.storage.n4.e0`）。上述事件仅使用 Debug logcat 记录结构字段；ready 不代表实际未读数或多端同步通过。分析旧语音是否复活时，同时检查可信身份首次代次、结束边界和新来信；现有日志不能直接证明通知发布者。
 
 ### 后续发送按钮复位
 

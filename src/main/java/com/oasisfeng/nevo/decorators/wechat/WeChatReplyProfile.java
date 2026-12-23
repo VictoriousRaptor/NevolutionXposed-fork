@@ -68,6 +68,8 @@ public final class WeChatReplyProfile {
 			new String[] { "bu1.a" }, new String[] { "c", "d", "b" });
 	private static final WeChatReplyProfile RELEASE_8_0_80_3202 =
 			RELEASE_8_0_80_3200.withLabel("wechat-8.0.80/3202");
+	private static final WeChatReplyProfile RELEASE_8_0_80_3204 =
+			RELEASE_8_0_80_3200.withLabel("wechat-8.0.80/3204");
 	private static final WeChatReplyProfile RELEASE_8_0_79_3200 = new WeChatReplyProfile(
 			"wechat-8.0.79/3200", RECEIVER_CANDIDATES, new String[] { "z2.s1" },
 			new String[] { "os1.a" }, new String[] { "c", "d", "b" });
@@ -119,6 +121,8 @@ public final class WeChatReplyProfile {
 					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3200.label, "8.0.80", 3200L, RELEASE_8_0_80_3200),
 					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3202.label, "8.0.80", 3202L,
 							RELEASE_8_0_80_3202, RELEASE_8_0_80_3200.label),
+					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_80_3204.label, "8.0.80", 3204L,
+							RELEASE_8_0_80_3204, RELEASE_8_0_80_3200.label),
 					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_79_3182.label, "8.0.79", 3182L, RELEASE_8_0_79_3182),
 					new WeChatProfileSelector.Candidate<>(RELEASE_8_0_79_3183.label, "8.0.79", 3183L,
 							RELEASE_8_0_79_3183, RELEASE_8_0_79_3182.label),

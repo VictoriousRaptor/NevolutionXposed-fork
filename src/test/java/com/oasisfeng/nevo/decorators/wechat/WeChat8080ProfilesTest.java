@@ -8,14 +8,15 @@ import static org.junit.Assert.*;
 
 public class WeChat8080ProfilesTest {
     @Test public void phoneAndTabletHaveIndependentExactMappings() {
-        for (long code : new long[] {3202, 3220}) {
+        for (long code : new long[] {3202, 3204, 3220}) {
             String label = "8.0.80/" + code;
+            assertEquals("wechat-" + label, WeChatReplyProfile.forPackage("8.0.80", code).label);
             assertEquals(label, WeChatImageProfile.forVersion("8.0.80", code).label);
             assertEquals(label, WeChatRecallEvents.Profile.forVersion("8.0.80", code).label);
             assertTrue(WeChatReadEvents.supports("8.0.80", code));
             assertTrue(WeChatAvatar.supported("8.0.80", code));
             assertTrue(WeChatEmojiHooks.supports("8.0.80", code));
-            assertEquals(code == 3202 ? "pw5" : "jv5", WeChatVoiceAdapter.profile("8.0.80", code).resource());
+            assertEquals(code == 3220 ? "jv5" : "pw5", WeChatVoiceAdapter.profile("8.0.80", code).resource());
 
             assertEquals("wechat-legacy", WeChatReplyProfile.forPackage("8.0.79", code).label);
             assertNull(WeChatImageProfile.forVersion("8.0.79", code));
@@ -29,9 +30,11 @@ public class WeChat8080ProfilesTest {
 
     @Test public void sharedPhoneSignaturesDoNotMakeUnknownBuildAmbiguous() {
         WeChatProfileSelector selector = new WeChatProfileSelector(3);
-        WeChatProfileSelector.BuildId phone = new WeChatProfileSelector.BuildId("8.0.80", 3202, 1);
+        WeChatProfileSelector.BuildId phone = new WeChatProfileSelector.BuildId("8.0.80", 3204, 1);
         WeChatProfileSelector.BuildId unknown = new WeChatProfileSelector.BuildId("8.0.80", 3201, 1);
         assertEquals(EXACT, selector.select("reply", phone, WeChatReplyProfile.candidates(), p -> true, null).kind);
+        assertEquals(EXACT, selector.select("image", phone, WeChatImageProfile.CANDIDATES, p -> true, null).kind);
+        assertEquals(EXACT, selector.select("recall", phone, WeChatRecallEvents.Profile.CANDIDATES, p -> true, null).kind);
         assertEquals(EXPERIMENTAL, selector.select("reply", unknown, WeChatReplyProfile.candidates(),
                 p -> !p.label.endsWith("/3220"), null).kind);
         assertEquals(EXPERIMENTAL, selector.select("image", unknown, WeChatImageProfile.CANDIDATES,

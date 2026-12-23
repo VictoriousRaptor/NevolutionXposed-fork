@@ -1,5 +1,7 @@
 # 微信 8.0.72 通知普通大图预览修复计划
 
+[微信 8.0.80 手机构建 3204](wechat-8.0.80-findings.md#手机构建-3204) 沿用 3202 的图片事件、普通下载 m71.j.b 和中图 pw5.y.g。手机语义版 Debug 已确认 events_ready、midPath=true 和 large_ready，实际补图与撤回待验。
+
 [微信 8.0.81 / 3240 平板核对记录](wechat-8.0.81-findings.md)中，普通大图使用 ob0.e.Yj 和 y71.j.b，中图使用 i06.y.h。目标平板 Debug 日志确认 events_ready、midPath=true 和 large_ready。
 
 2026-11-02 当前实现：8.0.79/3183 的数据库 query 类型 `lh5.k0` 为 interface，`f(String,String[],int): Cursor` 是合法抽象实例契约；探测现允许 query 为 abstract，仍拒绝 static、错误签名或歧义字段。下载 getter/入口仍须为具体实例方法。3183 两次微信进程启动均 `large_ready match=exact`，主机抽象接口派发与抽象下载入口拒绝回归通过；没有执行真实收图/下载。本轮 3183/3200 完整映射、开关、失败回退及验证层级见[微信适配 skill](../.agents/skills/adapt-wechat/SKILL.md)。候选持久缓存最终使用微信自身独立偏好组，已废弃 provider/广播/服务缓存通道；下文早期设计按日期保留。

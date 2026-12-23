@@ -6,6 +6,10 @@
 
 分析使用已归档的 `com.tencent.mm` 8.0.80 `3200`、`3202`、`3220` base APK。样本来源、SHA-256 和构建对应关系见 [8.0.80 适配记录](wechat-8.0.80-findings.md)。原始 DEX 引用和定点 JADX 输出保存在忽略目录 `.debug-artifacts/wechat-8.0.80-forward-investigation/`。本次跟踪普通消息的收件人选择，验证方式为 APK 静态核对。
 
+## 手机构建 3204
+
+[3204 手机样本](wechat-8.0.80-findings.md#手机构建-3204) 的入口、摘要与正文完整签名沿用下表 3202 列。对照两个 base APK，recent.d0.H7 与 chatting.f5.a 分别有 4 个和 1 个资源 ID 常量变化，方法引用、参数和分支保持一致。图片、文件、视频的 hc0.e.L7、mv.z.invokeSuspend、pk0.x0.C 仍调用附发摘要助手。入口和摘要分别校验，正文依赖摘要安装成功。独立转发开关默认关闭，3204 手机语义版 Debug 和 Release 均观察到入口和摘要的 ready 及正文 text_ready，未验证实际投递。
+
 ## 微信原生的 ClawBot 转发入口
 
 微信通过内部用户名以 `@weclaw` 结尾识别 ClawBot。`3200` 和 `3202` 的判断为 `com.tencent.mm.storage.z3.O4(String): boolean`，`3220` 为 `com.tencent.mm.storage.z3.N4(String): boolean`。

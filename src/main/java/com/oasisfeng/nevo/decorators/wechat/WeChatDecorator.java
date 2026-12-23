@@ -78,7 +78,7 @@ public class WeChatDecorator extends NevoDecoratorService {
 
 	public static class Local extends LocalDecorator {
 		private record ReadTarget(Conversation conversation, long token) {}
-		private static final WeChatProfileSelector PROFILE_SELECTOR = new WeChatProfileSelector(4);
+		private static final WeChatProfileSelector PROFILE_SELECTOR = new WeChatProfileSelector(5);
 		public static WeChatProfileSelector profileSelector() { return PROFILE_SELECTOR; }
 		private WeChatProfileSelector.Cache mProfileCache;
 		public void configureProfileCache(WeChatProfileSelector.Cache cache) { mProfileCache = cache; }

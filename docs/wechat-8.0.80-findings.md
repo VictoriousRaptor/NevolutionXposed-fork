@@ -19,7 +19,7 @@
 
 ## 验证范围
 
-ClawBot 转发专用入口、附发摘要抑制与文字转发保留正文各有独立画像，覆盖 **8.0.80 / 3200、3202、3220**。转发页、入口配置、附发文本及文字正文处理的 DEX 核对、运行时签名及消息处理边界见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
+ClawBot 转发专用入口、附发摘要抑制与文字转发保留正文各有独立画像，覆盖 **8.0.80 / 3200、3202、3204、3220**。转发页、入口配置、附发文本及文字正文处理的 DEX 核对、运行时签名及消息处理边界见 [ClawBot 普通转发](wechat-8.0.80-clawbot-forward-findings.md)。
 
 主机单元测试 383 项通过。Debug、androidTest、Release 构建通过，三个 APK 均通过签名校验并匹配既有 release 证书。在指定真机用单独的 app_process 进程运行模块的 WeChatDescriptorChecks，加载已安装微信的类，42 项描述符检查通过。临时检查文件已清理。中图资源路径及图片字段顺序另做了 DEX 核对。
 
@@ -57,3 +57,21 @@ Debug 重启微信后，从主进程日志确认通知回复精确匹配及车�
 | 语音 | `storage.f9.z0(): String` 取文件标识，静态 `w41.z1.u(): String` 取账号。静态 `q71.w0.Fj(): storage.lb` 与 `storage.lb.E1(String): storage.kb` 读取转写缓存；静态 `q71.w0.Hj(): q71.n1` 与 `q71.n1.E1(String): q71.d1` 读取音频记录。字段名与类型同 3200 表。媒体服务 ep3.u0 的实现 `mc0.b.hk(jv5.x,String,boolean): String` 含 getVoiceFullPath 分支。ExtTranslateVoiceEvent 的 g/h 分别为 im.z8 / im.a9，输入与完成回调字段同上表。 |
 
 此前验证：383 项主机单元测试通过，Debug 和 androidTest APK 构建成功，Debug APK 的签名证书与项目现有 release 证书一致。平板独立 app_process 加载已安装微信，42 项描述符检查通过，临时文件已清理。3.6.1 的主机测试覆盖了 3220 的精确版本门禁。本轮仅连接 3202 手机，3220 的进程内 hook 安装、真实收发及通知交互仍待验证。
+
+## 手机构建 3204
+
+Google Play 安装的 arm64-v8a 手机样本，包管理器报告 `com.tencent.mm` **8.0.80 / 3204**。base APK 的 SHA-256 为 `0139420a0a3157ba0ee12aebafe14171b3b86d9bb8b291615196db060e28a719`。本地忽略目录 `.debug-artifacts/device/20261223-222838/` 下，`apks/` 保存 base 和 5 个 split，`apk-sha256.txt` 记录各包摘要，`probe/dex/` 与 `probe/sources/` 保存 DEX 和定点 JADX 输出。下列目标均在 base 中。
+
+对照 3202 与 3204 的 81 个类，父类、接口、字段和方法描述符一致。比对指令、引用和操作数后，差异限于 ClawBot 两处资源 ID 与 MMEditText.setFilters 的字符串指令宽度和跳转距离。完整类型、静态性与回调时机沿用本文 3200 手机表及 [ClawBot 专题](wechat-8.0.80-clawbot-forward-findings.md#手机构建-3204)。
+
+| 功能 | 3204 核对结果 |
+| --- | --- |
+| 回复 | classes12.dex 的接收器调用 a3.s1.b，取 key_voice_reply_text，门禁依次为 bu1.a.c、d、b。验签失败仍保留原生回复。 |
+| 图片 | dc0.l 的三个入口、ks3.g 的 0/1/2/3/4/9 偏移、m71.k0.z4、ob0.e.Kj、m71.j.b、pw5.y.g 的参数与掩码一致。中图失败保留缩略图或占位。 |
+| 撤回、已读、头像 | NotificationItem 与 in.hs.c 使用 storage.f9.I0/P0 对应的服务端 ID 和会话。storage.m4.b0 仍含 updateUnreadByTalker，头像服务为 modelavatar.g.a。 |
+| Emoji、语音 | notification.m0.a 直接调用 smiley.g.d。语音仍用 w81.w0.Ij/Kj、两处 r1、pw5 的 AUDIO 与 in.z8/a9 回调。失败保留原转换或语音占位。 |
+| 键盘、ClawBot | MMEditText 和 MMCustomEditText 均声明 onKeyPreIme(int,android.view.KeyEvent): boolean，保持无版本白名单。转发入口 recent.d0.H7、摘要 oz.a.Kj/Lj/Mj 及正文路径按手机画像校验。 |
+
+微信主进程按版本名和长版本码同时匹配。通知增强及子开关、键盘和 ClawBot 独立控制。回复、图片、撤回使用独立 3204 标签并与 3200、3202 共用探测分组，Emoji 复用同名签名。缓存修订号升至 5。精确验签失败停用对应增强，独立已读、头像、语音和 ClawBot 不探测未知码。
+
+探针自检及 450 项主机单测通过，Debug、androidTest、Release 均通过现有 release 证书验签。语义回复分支 badcadb 加本次适配后的 513 项主机单测通过。手机 Android 17 同签名语义版 Debug 实测 framework 109/109、跳过 0 项，微信描述符 14 项通过，两次均返回 INSTRUMENTATION_CODE -1。Debug 确认 read_hook_ready、recall_ready、events_ready（midPath=true）、large_ready 均精确命中。覆盖语义版 Release 后确认测试入口已移除，微信主进程 profile_ready 精确命中 3204，车载门禁、Emoji、头像、语音、键盘与 ClawBot 入口、摘要和正文均就绪。SystemUI 重启后确认 Markdown、头像、折叠、紧凑和通知头部 hook 就绪。未验证真实收发、语义建议展示、撤回、转写、转发及通知交互。

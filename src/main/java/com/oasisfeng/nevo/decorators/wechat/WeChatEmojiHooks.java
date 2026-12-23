@@ -32,7 +32,7 @@ public final class WeChatEmojiHooks {
 
     private static final List<Profile> PROFILES = List.of(
             new Profile("8.0.81", new long[]{3240}, "com.tencent.mm.storage.i9", "c0"),
-            new Profile("8.0.80", new long[]{3200, 3202, 3220}, "com.tencent.mm.storage.f9", "m0"),
+            new Profile("8.0.80", new long[]{3200, 3202, 3204, 3220}, "com.tencent.mm.storage.f9", "m0"),
             new Profile("8.0.79", new long[]{3182, 3183, 3200}, "com.tencent.mm.storage.e9", "m0"));
 
     private WeChatEmojiHooks() {}

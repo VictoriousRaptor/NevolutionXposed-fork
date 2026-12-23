@@ -37,10 +37,10 @@ description: 在 NevolutionXposed 中适配微信新版本或同名不同 versio
 ## 3. 更新画像和验证代码
 
 1. 精确映射要求 `versionName && versionCode`。每个功能独立加入已证实的组合，保留旧构建。探针的 `profile-proposal.java` 和补丁只作候选，当前回复映射写入 `WeChatReplyProfile.CANDIDATES`，不要直接粘贴生成的旧式 if。探针报告已有匹配时仍核对实际调用链。
-2. 仅回复、图片、撤回、Emoji 使用 `WeChatProfileSelector`。精确签名失败直接 NO_MATCH。无精确组合时仅在同名候选中按 probeGroup 去重，完整签名唯一命中才为 EXPERIMENTAL。等价分组须有布局证据。歧义或零命中关闭该能力。独立已读、头像、语音、ClawBot 仅精确启用，中图还要求 resourcePackage 非空。
+2. 仅回复、图片、撤回、Emoji 使用 `WeChatProfileSelector`。精确签名失败直接 NO_MATCH。无精确组合时仅在同名候选中按 probeGroup 去重，完整签名唯一命中才为 EXPERIMENTAL。复用同名构建的 probeGroup 前，比对 DEX 继承、字段、方法、调用目标和常量操作数，区分资源 ID 变化与字段偏移、默认参数掩码变化。为新构建保留独立标签，测试精确命中和未知码去重。歧义或零命中关闭该能力。独立已读、头像、语音、ClawBot 仅精确启用，中图还要求 resourcePackage 非空。
 3. 复查候选或签名改变对适配器修订号的影响。微信私有 `nevo_wechat_profile_cache` 只缓存候选 ID，按功能、版本名、长版本码、更新时间和修订号隔离。新进程重新验签，失效项清除后再探测。
 4. 核对 StartupFlags。通知增强关闭时两进程跳过相关查类、去优化与安装，子开关分别控制对应能力。键盘与 ClawBot 转发独立，全部关闭时微信跳过 Application.onCreate hook。失败只降级相关功能，捕获 Throwable 时遵守项目框架异常规则。
-5. 补对应画像单测和 `WeChatDescriptorChecks`，覆盖新旧映射、名称与代码交叉、错误签名、未知构建、歧义、缓存重验及关闭开关。按改动补充 framework 场景。同步目标 findings 和受影响专题，按构建记录证据、进程、开关、门禁、回退、诊断及待验项。通用步骤或 hook 合约变化直接更新本 skill，不在这里追加逐版日志。
+5. 补对应画像单测和 `WeChatDescriptorChecks`，覆盖新旧映射、名称与代码交叉、错误签名、未知构建、歧义、缓存重验及关闭开关。整版适配时，确认描述符测试不会因缺失可选画像而跳过已声明支持的功能。按改动补充 framework 场景。同步目标 findings 和受影响专题，按构建记录证据、进程、开关、门禁、回退、诊断及待验项。通用步骤或 hook 合约变化直接更新本 skill，不在这里追加逐版日志。
 
 ## 4. 分层验证并交付
 

@@ -25,8 +25,10 @@ public class WeChatClawBotForwardTest {
     @Test public void selectsExactForwardProfiles() {
         assertEquals("r90.b0", profile("8.0.80", 3200).forwardAction());
         assertEquals("r90.b0", profile("8.0.80", 3202).forwardAction());
+        assertEquals("r90.b0", profile("8.0.80", 3204).forwardAction());
         assertEquals("o80.b0", profile("8.0.80", 3220).forwardAction());
         assertNull(profile("8.0.79", 3200));
+        assertNull(profile("8.0.79", 3204));
         assertNull(profile("8.0.80", 3201));
     }
 
