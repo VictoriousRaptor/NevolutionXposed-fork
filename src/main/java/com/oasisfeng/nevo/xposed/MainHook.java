@@ -23,6 +23,7 @@ import com.oasisfeng.nevo.decorators.wechat.NotificationAppearanceHooks;
 import com.oasisfeng.nevo.decorators.wechat.NotificationMarkdownHooks;
 import com.oasisfeng.nevo.decorators.wechat.WeChatClawBotForward;
 import com.oasisfeng.nevo.decorators.wechat.WeChatClawBotSummary;
+import com.oasisfeng.nevo.decorators.wechat.WeChatConversationShortcuts;
 import com.oasisfeng.nevo.decorators.wechat.WeChatDecorator;
 import com.oasisfeng.nevo.decorators.wechat.WeChatEmojiHooks;
 import com.oasisfeng.nevo.decorators.wechat.WeChatKeyboardHooks;
@@ -197,18 +198,27 @@ public class MainHook extends XposedModule {
 							return;
 						}
 						imageNotificationTrace("notify_decorated", id, n);
-						// 用 Notification.Builder 重建通知，确保 actions 被正确序列化
+						// 用 Notification.Builder 重建通知，确保 actions 被序列化或会话 shortcut/locus 被写入
 						if (BuildConfig.DEBUG) Log.d(TAG, "after apply, actions=" + (n.actions != null ? n.actions.length : "null"));
-						// Rebuilding is only ever needed for free-form RemoteInput actions, and it costs a
-						// full notification teardown/rebuild, so skip it when the notification has none.
+						// Rebuilding costs a full notification teardown/rebuild, so only run it when free-form
+						// RemoteInput actions need serialization or a desired conversation shortcut/locus is missing.
 						try {
-							if (!LocalDecorator.hasSerializedActions(n) && hasFreeFormRemoteInput(n)) {
-								Notification rebuilt = Notification.Builder.recoverBuilder(ctx, n).build();
-								if (hasFreeFormRemoteInput(rebuilt)) {
-									LocalDecorator.markActionsSerialized(rebuilt);
+							String desiredShortcutId = WeChatConversationShortcuts.desiredShortcutId(n);
+							boolean hasReply = hasFreeFormRemoteInput(n);
+							boolean needActionRebuild = !LocalDecorator.hasSerializedActions(n) && hasReply;
+							boolean needShortcutRebuild = WeChatConversationShortcuts.needsNotificationApply(n, desiredShortcutId);
+							if (needActionRebuild || needShortcutRebuild) {
+								Notification.Builder builder = Notification.Builder.recoverBuilder(ctx, n);
+								if (needShortcutRebuild) WeChatConversationShortcuts.applyToBuilder(builder, desiredShortcutId);
+								Notification rebuilt = builder.build();
+								boolean actionsOk = !hasReply || hasFreeFormRemoteInput(rebuilt);
+								boolean shortcutOk = !needShortcutRebuild
+										|| !WeChatConversationShortcuts.needsNotificationApply(rebuilt, desiredShortcutId);
+								if (actionsOk && shortcutOk) {
+									if (hasFreeFormRemoteInput(rebuilt)) LocalDecorator.markActionsSerialized(rebuilt);
 									LocalDecorator.replaceCachedNotification(id, n, rebuilt);
 									param.args[2] = rebuilt;
-									if (BuildConfig.DEBUG) Log.d(TAG, "Rebuilt notification with RemoteInput");
+									if (BuildConfig.DEBUG) Log.d(TAG, "Rebuilt notification actions=" + needActionRebuild + " shortcut=" + needShortcutRebuild);
 								}
 							}
 						} catch (Exception e) {
@@ -301,7 +311,7 @@ public class MainHook extends XposedModule {
 		return local.isDisabled() ? Decorating.Unprocessed : local.apply(nm, tag, id, n);
 	}
 
-	/** True when the notification carries an inline reply input, i.e. the rebuild workaround is needed. */
+	/** True when the notification carries an inline reply input requiring action serialization. */
 	private static boolean hasFreeFormRemoteInput(Notification n) {
 		if (n == null) return false;
 		final Notification.Action[] actions = n.actions;

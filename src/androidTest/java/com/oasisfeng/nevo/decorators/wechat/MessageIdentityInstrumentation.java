@@ -8,7 +8,6 @@ import android.app.RemoteInput;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -51,16 +50,9 @@ public final class MessageIdentityInstrumentation extends Instrumentation {
             }
             return;
         }
-        if (Build.VERSION.SDK_INT < 28) {
-            Bundle result = new Bundle();
-            result.putString("shortMsg", "Framework instrumentation requires API 28 or newer");
-            finish(Activity.RESULT_CANCELED, result);
-            return;
-        }
         runFrameworkTests();
     }
 
-    @androidx.annotation.RequiresApi(28)
     private void runFrameworkTests() {
         com.oasisfeng.nevo.sdk.NevoDecoratorService.setAppContext(getTargetContext());
         String[] names = { "carExtensionWithoutConversation", "channelMigrationPreservesSettings",
@@ -322,7 +314,7 @@ public final class MessageIdentityInstrumentation extends Instrumentation {
         Notification n = notification("reply", 100);
         n.extras.putString(Notification.EXTRA_TEMPLATE, "android.app.Notification$MessagingStyle");
         n.extras.putCharSequence("android.selfDisplayName", "我");
-        if (Build.VERSION.SDK_INT >= 28) n.extras.putParcelable(Notification.EXTRA_MESSAGING_PERSON, new android.app.Person.Builder().setName("我").build());
+        n.extras.putParcelable(Notification.EXTRA_MESSAGING_PERSON, new android.app.Person.Builder().setName("我").build());
         Bundle b = new Bundle(); b.putCharSequence("text", "reply"); b.putLong("time", 100);
         n.extras.putParcelableArray(Notification.EXTRA_MESSAGES, new Parcelable[]{b});
         List<Message> messages = NotificationMessages.rebuild(conversation(false), n, Collections.emptyList());

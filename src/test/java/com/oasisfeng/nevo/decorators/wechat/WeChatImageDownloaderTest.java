@@ -23,7 +23,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28)
+@Config(sdk = 33)
 public class WeChatImageDownloaderTest {
 	@Test public void completedRowMustRetainBothMessageIdsAndConversation() {
 		WeChatImageDownloader.BaseRow original = new WeChatImageDownloader.BaseRow(10, 42, 1000,

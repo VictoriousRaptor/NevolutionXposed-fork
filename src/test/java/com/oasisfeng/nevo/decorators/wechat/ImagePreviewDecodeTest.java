@@ -21,7 +21,7 @@ import java.util.zip.DeflaterOutputStream;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {26, 28}, manifest = Config.NONE)
+@Config(sdk = 33, manifest = Config.NONE)
 public class ImagePreviewDecodeTest {
 	private static final byte[] PNG_SIGNATURE = {
 			(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'

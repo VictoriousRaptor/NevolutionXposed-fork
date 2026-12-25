@@ -93,6 +93,8 @@ public class WeChatDecorator extends NevoDecoratorService {
 		private final WeChatAvatar avatars = new WeChatAvatar();
 		static final String PREF_VOICE = "WeChatDecorator.voice_auto_transcribe";
 		private static final String PREF_QUICK_REPLY = "WeChatDecorator.quick_reply";
+		private final WeChatConversationShortcuts mConversationShortcuts = new WeChatConversationShortcuts();
+		private boolean mConversationShortcutEnabled = true;
 		private final WeChatVoiceAdapter voiceAdapter = new WeChatVoiceAdapter();
 		private final VoiceTranscriptionQueue voiceQueue = new VoiceTranscriptionQueue(SystemClock::elapsedRealtime, this::scheduleVoice,
 				stage -> { if (BuildConfig.DEBUG) Log.d("WeChat.Voice", "stage=" + stage); });
@@ -160,10 +162,14 @@ public class WeChatDecorator extends NevoDecoratorService {
 		@Override public void onCreate(SharedPreferences pref) {
 			// Match image settings: read once when the WeChat process initializes.
 			mVoiceAutoTranscribeEnabled = pref.getBoolean(PREF_VOICE, true);
+			mConversationShortcutEnabled = pref.getBoolean(WeChatConversationShortcuts.PREF, true);
 			imageLog("process_init", "revision=image-events-9");
 			super.onCreate(pref);
 			mImagePreviewEnabled = pref.getBoolean(PREF_IMAGE_PREVIEW, false);
 			mActive = true;
+			if (!isDisabled() && !mConversationShortcutEnabled) {
+				runBackground(() -> mConversationShortcuts.clearManagedDynamicShortcuts(getAppContext()));
+			}
 			mImagePreviewLargeEnabled = pref.getBoolean(PREF_IMAGE_PREVIEW_LARGE, false);
 			mMarkdownEnabled = pref.getBoolean(NotificationMarkdown.PREF, false);
 			Log.i("WeChat.Markdown", "source=markdown_settings enabled=" + mMarkdownEnabled);
@@ -396,11 +402,15 @@ public class WeChatDecorator extends NevoDecoratorService {
 
 		private synchronized java.util.concurrent.ScheduledExecutorService backgroundExecutor() {
 			if (bgExecutor == null) {
-				bgExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(runnable -> {
-					Thread thread = new Thread(runnable, "nevo-wechat-bg");
-					thread.setDaemon(true);
-					return thread;
-				});
+				java.util.concurrent.ScheduledThreadPoolExecutor executor =
+						new java.util.concurrent.ScheduledThreadPoolExecutor(1, runnable -> {
+							Thread thread = new Thread(runnable, "nevo-wechat-bg");
+							thread.setDaemon(true);
+							return thread;
+						});
+				executor.setKeepAliveTime(30, java.util.concurrent.TimeUnit.SECONDS);
+				executor.allowCoreThreadTimeOut(true);
+				bgExecutor = executor;
 			}
 			return bgExecutor;
 		}
@@ -724,9 +734,10 @@ public class WeChatDecorator extends NevoDecoratorService {
 				}
 				return Decorating.StopPost;
 			}
+			final boolean alreadyStored = extras.getBoolean(NotificationMessages.STORED);
 			NotificationMessages.stamp(conversation, n);
 			cache(id, n);
-			if (!extras.getBoolean(NotificationMessages.STORED)) cached.presentation.accept(tag,
+			if (!alreadyStored) cached.presentation.accept(tag,
 					extras.getLong(WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN));
 
 			if (mImagePreviewEnabled) {
@@ -741,10 +752,10 @@ public class WeChatDecorator extends NevoDecoratorService {
 			// Compact titles already include the peer; groups and self-only transcripts still need an explicit title.
 			final boolean needsConversationTitle = is_group_chat || messages.stream().noneMatch(message -> message.getPerson() != null);
 			messaging.setGroupConversation(is_group_chat).setConversationTitle(needsConversationTitle ? title : null);
-			final boolean firstAvatarRequest = !extras.getBoolean(NotificationMessages.STORED)
+			final boolean firstAvatarRequest = !alreadyStored
 					&& conversation.getType() != Conversation.TYPE_BOT
 					&& !is_recall && conversation.icon == null && n.getLargeIcon() == null;
-			boolean newVoiceCandidate = !extras.getBoolean(NotificationMessages.STORED)
+			boolean newVoiceCandidate = !alreadyStored
 					&& extras.getBoolean(WeChatRecallEvents.VERIFIED_KEY) && !is_recall;
 			NotificationMessages.flatIntoExtras(messaging, extras);
 			if (newVoiceCandidate) requestVoice(nm, tag, id, n, cached);
@@ -753,6 +764,15 @@ public class WeChatDecorator extends NevoDecoratorService {
 			extras.putString(Notification.EXTRA_TEMPLATE, TEMPLATE_MESSAGING);
 			// A native text card also takes precedence over MessagingStyle on the first post.
 			WeChatNotificationAppearance.clearNativeContentViews(n);
+			String shortcutId = mConversationShortcutEnabled
+					? mConversationShortcuts.publishForNotification(getAppContext(), conversation, n, messages, alreadyStored)
+					: null;
+			if (shortcutId != null) {
+				n.category = Notification.CATEGORY_MESSAGE;
+				extras.putString(NotificationMessages.SHORTCUT_ID, shortcutId);
+			} else {
+				extras.remove(NotificationMessages.SHORTCUT_ID);
+			}
 			if (firstAvatarRequest) extras.putBoolean(AWAIT_AVATAR, true);
 
 			if (extras.getCharSequenceArray(Notification.EXTRA_REMOTE_INPUT_HISTORY) != null)
@@ -819,6 +839,7 @@ public class WeChatDecorator extends NevoDecoratorService {
 				voiceQueue.clear();
 			}
 			voiceAdapter.close();
+			mConversationShortcuts.clearCache();
 			initialAvatars.clear();
 			if (avatarHandler != null) avatarHandler.removeCallbacksAndMessages(null);
 			if (mMessagingBuilder != null) {

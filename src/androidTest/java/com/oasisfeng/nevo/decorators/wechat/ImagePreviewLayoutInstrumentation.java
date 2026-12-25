@@ -25,7 +25,6 @@ import com.oasisfeng.nevo.xposed.R;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Framework/resource checks of the production layout, without sending WeChat messages. */
-@androidx.annotation.RequiresApi(28)
 final class ImagePreviewLayoutInstrumentation {
     static void pictureAndPlaceholderAreExclusive(Instrumentation instrumentation) {
         Context module = instrumentation.getTargetContext();

@@ -22,7 +22,7 @@ import java.util.function.Supplier;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28, manifest = Config.NONE)
+@Config(sdk = 33, manifest = Config.NONE)
 public class WeChatAvatarTest {
     public static class RecordingAvatar {
         static String requested;
