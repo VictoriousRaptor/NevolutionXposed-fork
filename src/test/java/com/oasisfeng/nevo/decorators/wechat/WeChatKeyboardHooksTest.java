@@ -29,7 +29,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28, manifest = Config.NONE)
+@Config(sdk = 33, manifest = Config.NONE)
 public class WeChatKeyboardHooksTest {
     @Test public void bypassesPhysicalEnterAndNumpadEnterAcrossDownRepeatAndUp() {
         EditText editor = chatEditText();

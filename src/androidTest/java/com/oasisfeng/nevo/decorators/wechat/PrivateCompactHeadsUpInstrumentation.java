@@ -20,7 +20,6 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Synthetic compact heads-up rendering: never posts a notification or starts another app. */
-@androidx.annotation.RequiresApi(28)
 final class PrivateCompactHeadsUpInstrumentation {
     private static final String TAG = "PrivateCompactHeadsUpTest";
     private static final String PEER = "Synthetic peer", BODY = "Synthetic message";

@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.os.Build;
 import com.oasisfeng.nevo.xposed.compat.XposedBridge;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -24,7 +23,7 @@ public final class WeChatProfileSelector {
         }
         private static volatile BuildId sHostWeChatBuild;
         public static BuildId fromPackageInfo(PackageInfo info) {
-            return new BuildId(info.versionName, Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode,
+            return new BuildId(info.versionName, info.getLongVersionCode(),
                     info.lastUpdateTime);
         }
         public static BuildId ofWeChat(Context context) throws PackageManager.NameNotFoundException {

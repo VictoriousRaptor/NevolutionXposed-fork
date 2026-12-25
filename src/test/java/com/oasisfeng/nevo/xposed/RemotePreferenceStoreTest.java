@@ -16,9 +16,19 @@ import java.util.Map;
 import org.junit.Test;
 
 public class RemotePreferenceStoreTest {
+	@Test public void conversationShortcutDefaultsOnAndKeepsExplicitChoicesWhenUpgradingFrom16() {
+		String key = RemotePreferenceStore.KEY_CONVERSATION_SHORTCUT;
+		assertEquals(17, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
+		Map<String, Boolean> upgraded = RemotePreferenceStore.migratedLocalValues(Collections.emptyMap(), 16);
+		assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(upgraded, Collections.emptyMap()).get(key));
+		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(upgraded, Collections.singletonMap(key, false)).get(key));
+		Map<String, Boolean> explicit = RemotePreferenceStore.migratedLocalValues(Collections.singletonMap(key, false), 16);
+		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(explicit, Collections.singletonMap(key, true)).get(key));
+	}
+
 	@Test public void quickReplyDefaultsOnAndKeepsExplicitChoicesWhenUpgradingFrom15() {
 		String key = RemotePreferenceStore.KEY_QUICK_REPLY;
-		assertEquals(16, RemotePreferenceStore.CURRENT_SCHEMA_VERSION);
+		assertTrue(RemotePreferenceStore.CURRENT_SCHEMA_VERSION >= 16);
 		Map<String, Boolean> upgraded = RemotePreferenceStore.migratedLocalValues(Collections.emptyMap(), 15);
 		assertEquals(Boolean.TRUE, RemotePreferenceStore.merge(upgraded, Collections.emptyMap()).get(key));
 		assertEquals(Boolean.FALSE, RemotePreferenceStore.merge(upgraded, Collections.singletonMap(key, false)).get(key));
@@ -119,6 +129,7 @@ public class RemotePreferenceStoreTest {
 
 		assertEquals(RemotePreferenceStore.BOOLEAN_KEYS.length, merged.size());
 		assertEquals(Boolean.TRUE, merged.get("WeChatDecorator.enabled"));
+		assertEquals(Boolean.TRUE, merged.get(RemotePreferenceStore.KEY_CONVERSATION_SHORTCUT));
 		assertEquals(Boolean.FALSE, merged.get(RemotePreferenceStore.KEY_IMAGE_PREVIEW));
 		assertEquals(Boolean.FALSE, merged.get(RemotePreferenceStore.KEY_IMAGE_PREVIEW_LARGE));
 		assertEquals(Boolean.FALSE, merged.get(RemotePreferenceStore.KEY_MARKDOWN));

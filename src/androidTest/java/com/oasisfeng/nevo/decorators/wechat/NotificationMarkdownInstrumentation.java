@@ -27,7 +27,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /** Framework regression cases, registered in the existing runner. Compilation is not execution. */
-@androidx.annotation.RequiresApi(28)
 @android.annotation.SuppressLint("SoonBlockedPrivateApi") // Framework tests run with --no-hidden-api-checks.
 final class NotificationMarkdownInstrumentation {
     static void headingsKeepSystemSizeAndInlineStyles() {

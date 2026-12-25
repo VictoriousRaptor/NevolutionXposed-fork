@@ -8,7 +8,6 @@ import android.os.Parcelable;
 import android.text.TextUtils;
 import android.util.Log;
 
-import androidx.annotation.RequiresApi;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationCompat.MessagingStyle;
 import androidx.core.app.NotificationCompat.MessagingStyle.Message;
@@ -29,8 +28,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
-import static android.os.Build.VERSION.SDK_INT;
-import static android.os.Build.VERSION_CODES.P;
 import static androidx.core.app.NotificationCompat.EXTRA_CONVERSATION_TITLE;
 import static androidx.core.app.NotificationCompat.EXTRA_IS_GROUP_CONVERSATION;
 import static androidx.core.app.NotificationCompat.EXTRA_MESSAGES;
@@ -44,6 +41,7 @@ final class NotificationMessages {
     static final String PEER_ID = "nevo.notificationPeerId";
     private static final String MESSAGE_NOTIFICATION_TOKEN = "nevo.messageNotificationToken";
     static final String SERVER_ID = "nevo.wechat.messageServerId";
+    static final String SHORTCUT_ID = "nevo.wechat.shortcutId";
     static final String RECALLED_IDS = "nevo.wechat.recalledServerIds";
     static final String RECALL_PROMPT = "nevo.wechat.recallPrompt";
     static final String SENDER_MESSAGE_SEPARATOR = ": ";
@@ -109,7 +107,7 @@ final class NotificationMessages {
         return prior;
     }
     private static final Set<String> IDENTITY_KEYS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            STORED, TITLE, KEY, PEER_ID,
+            STORED, TITLE, KEY, PEER_ID, SHORTCUT_ID,
             SERVER_ID, RECALLED_IDS, RECALL_PROMPT, WeChatRecallEvents.VERIFIED_KEY,
             WeChatNotificationRemoval.NOTIFICATION_ROUND_TOKEN,
             WeChatNotificationRemoval.READ_THROUGH_TOKEN,
@@ -122,7 +120,7 @@ final class NotificationMessages {
     private static final String KEY_TIMESTAMP = "time";
     private static final String KEY_SENDER = "sender";
     private static final String KEY_PERSON = "person";
-    @RequiresApi(P) private static final String KEY_SENDER_PERSON = "sender_person";
+    private static final String KEY_SENDER_PERSON = "sender_person";
     private static final String KEY_DATA_MIME_TYPE = "type";
     private static final String KEY_DATA_URI= "uri";
     private static final String KEY_EXTRAS_BUNDLE = "extras";
@@ -132,7 +130,7 @@ final class NotificationMessages {
         final Person user = messaging.getUser();
         if (user != null) {
             extras.putCharSequence(EXTRA_SELF_DISPLAY_NAME, user.getName());
-            if (SDK_INT >= P) extras.putParcelable(Notification.EXTRA_MESSAGING_PERSON, toAndroidPerson(user));    // Not included in NotificationCompat
+            extras.putParcelable(Notification.EXTRA_MESSAGING_PERSON, toAndroidPerson(user));    // Not included in NotificationCompat
         }
         if (messaging.getConversationTitle() != null) extras.putCharSequence(EXTRA_CONVERSATION_TITLE, messaging.getConversationTitle());
         else extras.remove(EXTRA_CONVERSATION_TITLE);
@@ -156,7 +154,7 @@ final class NotificationMessages {
         if (sender != null) {
             bundle.putBundle(KEY_PERSON, sender.toBundle());
             bundle.putCharSequence(KEY_SENDER, sender.getName());    // Legacy listeners need this
-            if (SDK_INT >= P) bundle.putParcelable(KEY_SENDER_PERSON, toAndroidPerson(sender));
+            bundle.putParcelable(KEY_SENDER_PERSON, toAndroidPerson(sender));
         }
         if (message.getDataMimeType() != null) bundle.putString(KEY_DATA_MIME_TYPE, message.getDataMimeType());
         if (message.getDataUri() != null) bundle.putParcelable(KEY_DATA_URI, message.getDataUri());
@@ -164,7 +162,7 @@ final class NotificationMessages {
         return bundle;
     }
 
-    @RequiresApi(P) @SuppressLint("RestrictedApi") private static android.app.Person toAndroidPerson(final Person user) {
+    @SuppressLint("RestrictedApi") private static android.app.Person toAndroidPerson(final Person user) {
         return user.toAndroidPerson();
     }
 
@@ -213,18 +211,16 @@ final class NotificationMessages {
         CharSequence text = NotificationMarkdown.originalMessageText(bundle);
         if (text == null) return null;
         Person person = null;
-        if (SDK_INT >= P) {
-            Parcelable value = bundle.getParcelable(KEY_SENDER_PERSON);
-            if (value instanceof android.app.Person) {
-                android.app.Person nativePerson = (android.app.Person) value;
-                Context context = NevoDecoratorService.getAppContext();
-                IconCompat icon = nativePerson.getIcon() == null || context == null ? null
-                        : IconCompat.createFromIcon(context, nativePerson.getIcon());
-                person = new Person.Builder().setName(nativePerson.getName())
-                        .setKey(nativePerson.getKey()).setUri(nativePerson.getUri())
-                        .setBot(nativePerson.isBot()).setImportant(nativePerson.isImportant())
-                        .setIcon(icon).build();
-            }
+        Parcelable value = bundle.getParcelable(KEY_SENDER_PERSON);
+        if (value instanceof android.app.Person) {
+            android.app.Person nativePerson = (android.app.Person) value;
+            Context context = NevoDecoratorService.getAppContext();
+            IconCompat icon = nativePerson.getIcon() == null || context == null ? null
+                    : IconCompat.createFromIcon(context, nativePerson.getIcon());
+            person = new Person.Builder().setName(nativePerson.getName())
+                    .setKey(nativePerson.getKey()).setUri(nativePerson.getUri())
+                    .setBot(nativePerson.isBot()).setImportant(nativePerson.isImportant())
+                    .setIcon(icon).build();
         }
         if (person == null && bundle.getBundle(KEY_PERSON) != null) person = Person.fromBundle(bundle.getBundle(KEY_PERSON));
         CharSequence sender = bundle.getCharSequence(KEY_SENDER);
@@ -451,7 +447,7 @@ final class NotificationMessages {
     }
 
     private static boolean hasUser(Bundle extras) {
-        if (SDK_INT >= P && extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON) instanceof android.app.Person)
+        if (extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON) instanceof android.app.Person)
             return !TextUtils.isEmpty(((android.app.Person) extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON)).getName());
         return !TextUtils.isEmpty(extras.getCharSequence(NotificationCompat.EXTRA_SELF_DISPLAY_NAME));
     }

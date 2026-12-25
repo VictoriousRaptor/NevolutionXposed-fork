@@ -1,8 +1,5 @@
 package com.oasisfeng.nevo.decorators.wechat;
 
-import static android.os.Build.VERSION.SDK_INT;
-import static android.os.Build.VERSION_CODES.O_MR1;
-
 /**
  * Static map for WeChat Emoji markers
  *
@@ -76,7 +73,7 @@ public class EmojiMap {
 			{ "捂脸",		"Facepalm",		"🤦" },
 			{ "奸笑",		"Smirk",		"😏" },
 			{ "皱眉",		"Concerned",	"😟" },
-			{ "红包",		"Packet",		SDK_INT > O_MR1 ? "🧧"/* Emoji 11+ */: "💰" },
+			{ "红包",		"Packet",		"🧧" },
 			{ "小狗",		"Pup",			"🐶" },
 			{ "再见",		"Bye",			"🙋" },
 			{ "擦汗",		"Relief",		"😥" },
@@ -123,7 +120,7 @@ public class EmojiMap {
 //			{ "左哼哼",		"Bah！L",		"" },
 			{ "右哼哼",		"Bah！R",		"😒" },
 			{ "破涕为笑",	"Lol",			"😂" },
-			// Newer WeChat markers use approximate emoji, with older alternatives for Android 8.0.
+			// Newer WeChat markers use approximate emoji.
 			{ "笑脸",		null,			"😄" },
 			{ "生病",		null,			"😷" },
 			{ "恐惧",		null,			"😨" },
@@ -147,8 +144,8 @@ public class EmojiMap {
 			{ "合十",		null,			"🙏" },
 			{ "庆祝",		null,			"🎉" },
 			{ "礼物",		null,			"🎁" },
-			{ "福",			null,			SDK_INT > O_MR1 ? "🧧" : "💰" },
+			{ "福",			null,			"🧧" },
 			{ "烟花",		null,			"🎆" },
-			{ "爆竹",		null,			SDK_INT > O_MR1 ? "🧨" : "🎉" },
+			{ "爆竹",		null,			"🧨" },
 	};
 }

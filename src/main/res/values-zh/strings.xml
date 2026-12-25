@@ -33,6 +33,8 @@
 	<string name="decorator_wechat_description">符合当代 Android 的最佳通知体验：可展开的会话样式、直接回复、划除即已读等高级特性。</string>
 	<string name="decorator_wechat_quick_reply_title">快捷回复</string>
 	<string name="decorator_wechat_quick_reply_description">在系统支持的微信通知中显示预设短语，点按即可发送。修改后需要重启微信进程。</string>
+	<string name="decorator_wechat_conversation_shortcut_title">系统对话通知</string>
+	<string name="decorator_wechat_conversation_shortcut_description">将微信聊天注册为 Android 系统对话（对话分区），以便最新对话自动展开（如显示图片预览）。修改后需要重启微信进程。</string>
 	<string name="decorator_wechat_markdown_title">通知内渲染 Markdown</string>
 	<string name="decorator_wechat_preserve_emoji_title">保留通知原生 Emoji</string>
 	<string name="decorator_wechat_preserve_emoji_description">保留 Unicode 表情，避免微信将其替换为表情名称或 [表情] 占位符。对已适配微信版本的新通知生效；不包含表情包图片展示。</string>

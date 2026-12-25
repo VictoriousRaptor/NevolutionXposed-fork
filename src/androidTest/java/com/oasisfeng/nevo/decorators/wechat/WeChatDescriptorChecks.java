@@ -3,7 +3,6 @@ package com.oasisfeng.nevo.decorators.wechat;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
-import android.os.Build;
 
 /** Loads the installed WeChat code without initialization, hooks, database access or message sends. */
 final class WeChatDescriptorChecks {
@@ -14,7 +13,7 @@ final class WeChatDescriptorChecks {
     @SuppressWarnings("deprecation")
     static int verify(Context context) throws Exception {
         PackageInfo info = context.getPackageManager().getPackageInfo("com.tencent.mm", 0);
-        long versionCode = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        long versionCode = info.getLongVersionCode();
         WeChatImageProfile p = WeChatImageProfile.forVersion(info.versionName, versionCode);
         if (p == null) throw new AssertionError("No exact installed image profile");
         Context wechat = context.createPackageContext("com.tencent.mm",

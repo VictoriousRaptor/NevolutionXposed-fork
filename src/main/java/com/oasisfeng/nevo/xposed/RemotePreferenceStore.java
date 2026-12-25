@@ -11,13 +11,15 @@ import java.util.Map;
 
 import io.github.libxposed.service.XposedService;
 import com.oasisfeng.nevo.decorators.wechat.ImagePreviewPolicy;
+import com.oasisfeng.nevo.decorators.wechat.WeChatConversationShortcuts;
 
 final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenceChangeListener {
 	static final String GROUP = "settings";
 	static final String SCHEMA_VERSION_KEY = "settings_schema_version";
-	static final int CURRENT_SCHEMA_VERSION = 16;
+	static final int CURRENT_SCHEMA_VERSION = 17;
 	static final String KEY_ENABLED = "WeChatDecorator.enabled";
 	static final String KEY_QUICK_REPLY = "WeChatDecorator.quick_reply";
+	static final String KEY_CONVERSATION_SHORTCUT = WeChatConversationShortcuts.PREF;
 	static final String KEY_VOICE_TRANSCRIBE = "WeChatDecorator.voice_auto_transcribe";
 	static final String KEY_PHYSICAL_KEYBOARD_ENTER_IME = "WeChatDecorator.physical_keyboard_enter_ime";
 	static final String KEY_CLAWBOT_FORWARD = "WeChatDecorator.clawbot_forward";
@@ -28,6 +30,7 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 	static final String[] BOOLEAN_KEYS = {
 			KEY_ENABLED,
 			KEY_QUICK_REPLY,
+			KEY_CONVERSATION_SHORTCUT,
 			KEY_IMAGE_PREVIEW,
 			KEY_IMAGE_PREVIEW_LARGE,
 			KEY_MARKDOWN,
@@ -172,7 +175,8 @@ final class RemotePreferenceStore implements SharedPreferences.OnSharedPreferenc
 	}
 
 	static boolean defaultValue(String key) {
-		return KEY_ENABLED.equals(key) || KEY_VOICE_TRANSCRIBE.equals(key) || KEY_QUICK_REPLY.equals(key);
+		return KEY_ENABLED.equals(key) || KEY_VOICE_TRANSCRIBE.equals(key)
+				|| KEY_QUICK_REPLY.equals(key) || KEY_CONVERSATION_SHORTCUT.equals(key);
 	}
 
 	record StartupFlags(boolean notification, boolean markdown, boolean preserveEmoji,

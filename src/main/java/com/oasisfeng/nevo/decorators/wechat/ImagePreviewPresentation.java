@@ -6,7 +6,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
 import android.graphics.Typeface;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.text.SpannableStringBuilder;
@@ -114,10 +113,8 @@ final class ImagePreviewPresentation {
     }
 
     private static CharSequence senderKey(Bundle message) {
-        if (Build.VERSION.SDK_INT >= 28) {
-            android.app.Person person = message.getParcelable("sender_person");
-            if (person != null && person.getKey() != null) return person.getKey();
-        }
+        android.app.Person person = message.getParcelable("sender_person");
+        if (person != null && person.getKey() != null) return person.getKey();
         return message.getCharSequence("sender");
     }
 

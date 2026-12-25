@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {26, 28}, manifest = Config.NONE)
+@Config(sdk = 33, manifest = Config.NONE)
 public class VoiceNotificationTextTest {
     private Notification notification() {
         Notification.MessagingStyle style = new Notification.MessagingStyle("Synthetic self");

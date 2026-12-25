@@ -43,8 +43,6 @@ import static android.app.Notification.EXTRA_TEXT;
 import static android.app.PendingIntent.FLAG_MUTABLE;
 import static android.app.PendingIntent.FLAG_UPDATE_CURRENT;
 import static android.os.Build.VERSION.SDK_INT;
-import static android.os.Build.VERSION_CODES.P;
-import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.S;
 
 import com.oasisfeng.nevo.xposed.BuildConfig;
@@ -134,7 +132,7 @@ class MessagingBuilder {
 	}
 
 	@Nullable private CharSequence[] quickReplyChoices(final Conversation conversation, @Nullable final List<Message> messages) {
-		return mQuickReplyEnabled && SDK_INT >= P && messages != null && !messages.isEmpty()
+		return mQuickReplyEnabled && messages != null && !messages.isEmpty()
 				? QuickReply.choices(messages, conversation.isGroupChat()) : null;
 	}
 
@@ -184,11 +182,11 @@ class MessagingBuilder {
 		if (extras != null) input.addExtras(extras);
 		if (choices != null) {
 			input.setChoices(choices);
-			if (SDK_INT >= Q) input.setEditChoicesBeforeSending(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED);
+			input.setEditChoicesBeforeSending(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED);
 		}
 		Action.Builder action = new Action.Builder(null, REPLY_LABEL, target).addRemoteInput(input.build())
 				.setAllowGeneratedReplies(true);
-		if (SDK_INT >= P) action.setSemanticAction(Action.SEMANTIC_ACTION_REPLY);
+		action.setSemanticAction(Action.SEMANTIC_ACTION_REPLY);
 		return action.build();
 	}
 

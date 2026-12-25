@@ -20,7 +20,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28, manifest = Config.NONE)
+@Config(sdk = 33, manifest = Config.NONE)
 public class WeChatClawBotForwardTest {
     @Test public void selectsExactForwardProfiles() {
         assertEquals("r90.b0", profile("8.0.80", 3200).forwardAction());

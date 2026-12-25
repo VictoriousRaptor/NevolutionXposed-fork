@@ -15,7 +15,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28, manifest = Config.NONE)
+@Config(sdk = 33, manifest = Config.NONE)
 public class EmojiTranslatorTest {
 	@Test public void translatesAfterStrayClosingBrackets() {
 		assertEquals("hi] 😃", EmojiTranslator.translate("hi] [微笑]").toString());

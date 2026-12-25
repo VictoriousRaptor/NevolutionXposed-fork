@@ -10,9 +10,9 @@ import org.robolectric.annotation.Config;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28, manifest = Config.NONE)
+@Config(sdk = 33, manifest = Config.NONE)
 public class ReplyEchoTest {
-    @Test @Config(sdk = 26) public void completionSupportsMinimumSdkAndKeepsLatestMessages() {
+    @Test public void completionSupportsMinimumSdkAndKeepsLatestMessages() {
         Context context = RuntimeEnvironment.getApplication();
         Notification.MessagingStyle messaging = new Notification.MessagingStyle("Synthetic self");
         for (int i = 0; i < Notification.MessagingStyle.MAXIMUM_RETAINED_MESSAGES; i++) {

@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28, manifest = Config.NONE)
+@Config(sdk = 33, manifest = Config.NONE)
 public class ImagePreviewOrderTest {
     @Test public void laterIncomingTextFollowsImage() { checkOrder(false); }
 

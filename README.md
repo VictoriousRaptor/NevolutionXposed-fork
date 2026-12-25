@@ -18,7 +18,7 @@
 
 ## 运行要求
 
-- Android 8.0（API 26）或更高版本
+- Android 11（API 30）或更高版本
 - 支持现代 libxposed API 102 的 LSPosed
 - 已 Root 的设备
 
